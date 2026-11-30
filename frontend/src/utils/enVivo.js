@@ -72,3 +72,18 @@ export const useAlCambiarResenas = (fn) => {
     return () => { oyentesCambioResenas.delete(oyente); };
   }, []);
 };
+
+// Cotizaciones de vuelo y mensajes de contacto (llegan de la página u otra persona los atiende).
+const oyentesCambioSolicitudes = new Set();
+
+export const avisarCambioSolicitudes = () => oyentesCambioSolicitudes.forEach((fn) => fn());
+
+export const useAlCambiarSolicitudes = (fn) => {
+  const ref = useRef(fn);
+  useEffect(() => { ref.current = fn; });
+  useEffect(() => {
+    const oyente = () => ref.current?.();
+    oyentesCambioSolicitudes.add(oyente);
+    return () => { oyentesCambioSolicitudes.delete(oyente); };
+  }, []);
+};

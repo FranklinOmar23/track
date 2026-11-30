@@ -315,6 +315,13 @@ export const initDb = async () => {
     console.error('No se pudieron preparar las reseñas:', error.message);
   }
 
+  // Todo el contenido de la página desde el sistema: cotizaciones, contacto, Nosotros, galería, rutas, FAQ, páginas (ver migrations/016)
+  try {
+    await aplicarMigracion('016_sitio_completo.sql');
+  } catch (error) {
+    console.error('No se pudo preparar el contenido del sitio web:', error.message);
+  }
+
   for (const usuario of leerUsuariosIniciales()) {
     const passwordHash = await bcrypt.hash(usuario.password, 10);
     await pool.query(

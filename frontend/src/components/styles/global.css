@@ -1,3 +1,6 @@
+/* Tailwind (instalado en el proyecto con @tailwindcss/vite; antes venía del CDN) */
+@import "tailwindcss";
+
 /* ===================================================================
    Sadoj Tours · Control de pagos — tema claro
    =================================================================== */

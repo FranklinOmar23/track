@@ -9,6 +9,7 @@ import { fotoHabitacion, firmaHabitacion } from './auditoria.js';
 import { disponibilidad } from './reservasWeb.js';
 import { fotoViajeWeb, restaurarViajeWeb } from './viajeWeb.js';
 import { fotoPagina, guardarPagina } from './paginaWeb.js';
+import { TABLAS as TABLAS_SITIO, leerFila, mismaFila, restaurarFila } from './sitio.js';
 
 export class ErrorDeshacer extends Error {}
 
@@ -498,5 +499,13 @@ export const OPERACIONES = {
     if (!igual(rows[0].estado, d.despues)) throw new ErrorDeshacer(CAMBIO_POSTERIOR);
     await conn.query('UPDATE viajes SET estado = ?, cerrado_at = ? WHERE id = ?',
       [d.antes, fecha(d.cerradoAtAntes), d.viajeId]);
+  },
+  // Contenido y solicitudes de la página web (datos generales, Nosotros, galería, rutas, preguntas, páginas,
+  // cotizaciones de vuelo y mensajes de contacto). Guarda la fila antes y después del cambio.
+  'sitio.fila': async (conn, d) => {
+    if (!TABLAS_SITIO[d.tabla]) throw new ErrorDeshacer('Esta acción no se puede deshacer.');
+    const actual = await leerFila(conn, d.tabla, d.id, { bloquear: true });
+    if (!mismaFila(actual, d.despues)) throw new ErrorDeshacer(CAMBIO_POSTERIOR);
+    await restaurarFila(conn, d.tabla, d.id, d.antes);
   },
 };

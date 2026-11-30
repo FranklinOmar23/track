@@ -1,8 +1,9 @@
 // API pública de reservas (la usa sadojtours.com, sin login).
 //   GET  /api/public/reservas/viaje/:ref             → tarifas y cupos libres de un viaje publicado (id o slug)
 //   POST /api/public/reservas                        → crea la pre-reserva (aparta el cupo)
-//   GET  /api/public/reservas/:codigo?t=token        → el cliente consulta su reserva
-//   POST /api/public/reservas/:codigo/comprobante?t= → el cliente sube su comprobante { nombre, mime, datos (base64) }
+//   GET  /api/public/reservas/:codigo?t=token        → el cliente consulta su reserva (o ?correo= el correo usado al reservar)
+//                                                       Si ya está confirmada trae `cuenta`: total, pagado, pendiente, por persona y por mes
+//   POST /api/public/reservas/:codigo/comprobante?t= → el cliente sube su comprobante { nombre, mime, datos (base64) } (también ?correo=)
 //
 // Cuerpo de POST /:
 // { viajeId | viajeSlug, tipoHabitacion: 'Single'|'Doble'|'Triple',
@@ -12,6 +13,7 @@
 import { asyncRouter } from '../utils/asyncRouter.js';
 import pool from '../db.js';
 import { verificarCaptcha } from '../utils/turnstile.js';
+import { minutosBloqueado, registrarFallo } from '../utils/limiteLogin.js';
 import {
   ErrorReserva, crearReservaPublica, consultarReservaPublica, subirComprobantePublico, disponibilidadPublica,
 } from '../utils/reservasWeb.js';
@@ -54,13 +56,31 @@ router.post('/', manejar(async (req, res) => {
   res.status(201).json(await crearReservaPublica(body, { ip }));
 }));
 
-router.get('/:codigo', manejar(async (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  res.json(await consultarReservaPublica(req.params.codigo, req.query.t));
-}));
+const credencial = (req) => ({ token: req.query.t, correo: req.query.correo });
 
-router.post('/:codigo/comprobante', manejar(async (req, res) => {
-  res.status(201).json(await subirComprobantePublico(req.params.codigo, req.query.t, req.body || {}));
-}));
+// Los códigos son correlativos (SDJ-26-00001): se limitan los intentos fallidos por IP
+const CLAVE_LIMITE = 'consulta-reserva';
+const conLimite = (fn) => async (req, res) => {
+  const minutos = minutosBloqueado(req, CLAVE_LIMITE);
+  if (minutos > 0) {
+    return res.status(429).json({ error: `Demasiados intentos. Prueba de nuevo en ${minutos} minuto(s).` });
+  }
+  try {
+    // No se limpia al acertar: con una reserva propia se podría reiniciar el contador y seguir probando
+    await fn(req, res);
+  } catch (error) {
+    if (error instanceof ErrorReserva && error.status === 404) registrarFallo(req, CLAVE_LIMITE);
+    throw error;
+  }
+};
+
+router.get('/:codigo', manejar(conLimite(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(await consultarReservaPublica(req.params.codigo, credencial(req)));
+})));
+
+router.post('/:codigo/comprobante', manejar(conLimite(async (req, res) => {
+  res.status(201).json(await subirComprobantePublico(req.params.codigo, credencial(req), req.body || {}));
+})));
 
 export default router;

@@ -19,6 +19,8 @@ const ClientesView = lazy(() => import('./components/clientes/ClientesView'));
 const ClienteFicha = lazy(() => import('./components/clientes/ClienteFicha'));
 const ReservasWebView = lazy(() => import('./components/reservasWeb/ReservasWebView'));
 const ResenasView = lazy(() => import('./components/resenas/ResenasView'));
+const SolicitudesView = lazy(() => import('./components/sitioWeb/SolicitudesView'));
+const SitioWebView = lazy(() => import('./components/sitioWeb/SitioWebView'));
 
 const CargandoPagina = () => <EsqueletoPagina />;
 
@@ -52,6 +54,8 @@ function AppContent() {
         <Route path="/actividad" element={<RequierePermiso permiso="actividad"><Diferida><ActividadView /></Diferida></RequierePermiso>} />
         <Route path="/reservas-web" element={<RequierePermiso permiso="reservas_web"><Diferida><ReservasWebView /></Diferida></RequierePermiso>} />
         <Route path="/resenas" element={<RequierePermiso permiso="sitio_web"><Diferida><ResenasView /></Diferida></RequierePermiso>} />
+        <Route path="/solicitudes-web" element={<RequierePermiso permiso="reservas_web"><Diferida><SolicitudesView /></Diferida></RequierePermiso>} />
+        <Route path="/sitio-web" element={<RequierePermiso permiso="sitio_web"><Diferida><SitioWebView /></Diferida></RequierePermiso>} />
         <Route path="/usuarios" element={<RequierePermiso admin><Diferida><UsuariosView /></Diferida></RequierePermiso>} />
         <Route path="/:tipo/:slug" element={<ViajeView />} />
         <Route path="/viaje/:tipo/:slug" element={<ViajeView />} />

@@ -13,7 +13,7 @@ import { registrarLog, registrarLogEn } from './log.js';
 import { tipoPorOcupacion, ajustarTipoPorAdultos } from './habitacion.js';
 import { normalizarPago, hoyISO, MESES } from './pago.js';
 import { normalizarCliente } from './clientes.js';
-import { redondear } from './totales.js';
+import { redondear, cuotasHabitacion } from './totales.js';
 import { tienePermiso, puedeVerViaje, MENSAJES } from './permisos.js';
 import { MENSAJE_VIAJE_CERRADO } from './viajeCerrado.js';
 import { fmtMonto } from './auditoria.js';
@@ -305,23 +305,138 @@ export const crearReservaPublica = async (body, { ip = null } = {}) => {
   });
 };
 
-const buscarPorCodigo = async (codigo, token) => {
+/**
+ * Busca la reserva por código. El cliente se identifica con el token del enlace (`t`)
+ * o con el correo que usó al reservar (`correo`, sin distinguir mayúsculas).
+ */
+const buscarPorCodigo = async (codigo, credencial) => {
+  const { token, correo } = typeof credencial === 'object' && credencial !== null ? credencial : { token: credencial };
   const [rows] = await pool.query(`
     SELECT r.*, v.nombre AS viaje_nombre, v.fecha_inicio, v.fecha_fin,
+           COALESCE(v.divisa, 'USD') AS viaje_divisa, COALESCE(v.edad_minima_pago, 0) AS edad_minima_pago,
            TIMESTAMPDIFF(MINUTE, NOW(), r.hold_hasta) AS minutos
     FROM reservas_web r LEFT JOIN viajes v ON v.id = r.viaje_id
-    WHERE r.codigo = ?`, [String(codigo || '').toUpperCase().slice(0, 20)]);
+    WHERE r.codigo = ?`, [String(codigo || '').trim().toUpperCase().slice(0, 20)]);
   const r = rows[0];
-  // Mismo mensaje si no existe o el token no coincide: no revelar qué códigos existen
-  if (!r || !tokenValido(r.token_publico, token)) throw new ErrorReserva(404, 'Reserva no encontrada.');
+  const correoValido = (esperado, recibido) => {
+    const a = String(esperado || '').trim().toLowerCase();
+    return a.length > 0 && tokenValido(a, String(recibido || '').trim().toLowerCase());
+  };
+  // Mismo mensaje si no existe o la credencial no coincide: no revelar qué códigos existen
+  if (!r || !(tokenValido(r.token_publico, token) || correoValido(r.correo, correo))) {
+    throw new ErrorReserva(404, 'Reserva no encontrada.');
+  }
   return r;
+};
+
+const ordenMes = (mes) => MESES.indexOf(mes);
+
+/**
+ * Personas de la reserva ya convertida. Se toman del registro de la conversión (los ids exactos,
+ * aunque después se hayan movido de habitación); si no está, las personas web de su habitación.
+ */
+const personasDeReserva = async (r) => {
+  const [logs] = await pool.query(
+    `SELECT deshacer FROM logs_actividad
+     WHERE entidad = 'reserva_web' AND entidad_id = ? AND accion = 'crear' AND deshecho_at IS NULL
+       AND deshacer LIKE '%reserva_web.convertir%'
+     ORDER BY id DESC LIMIT 1`, [r.id]);
+  let ids = [];
+  try { ids = (JSON.parse(logs[0]?.deshacer || '{}').personaIds || []).map(Number).filter(Boolean); } catch { ids = []; }
+  if (ids.length) {
+    const [ps] = await pool.query('SELECT id, habitacion_id FROM personas WHERE id IN (?)', [ids]);
+    return ps;
+  }
+  if (!r.habitacion_id) return [];
+  const [ps] = await pool.query(
+    "SELECT id, habitacion_id FROM personas WHERE habitacion_id = ? AND origen = 'web'", [r.habitacion_id]);
+  return ps;
+};
+
+/** Estado de cuenta de la reserva: cuota y pagos de cada pasajero, y lo abonado por mes. */
+const estadoDeCuenta = async (r) => {
+  const nuestras = await personasDeReserva(r);
+  if (!nuestras.length) return null;
+  const ids = new Set(nuestras.map((p) => p.id));
+  const habitacionIds = [...new Set(nuestras.map((p) => p.habitacion_id))];
+
+  const [habs] = await pool.query(
+    'SELECT id, numero, total, precio_nino, es_stack FROM habitaciones WHERE id IN (?)', [habitacionIds]);
+  const [personas] = await pool.query(
+    `SELECT id, habitacion_id, nombre, posicion, es_nino, es_gratis, COALESCE(es_stack, 0) AS es_stack
+     FROM personas WHERE habitacion_id IN (?) ORDER BY posicion`, [habitacionIds]);
+  const [pagos] = await pool.query(
+    `SELECT persona_id, mes, COALESCE(anio, YEAR(created_at)) AS anio, monto, fecha_recibido
+     FROM pagos WHERE persona_id IN (?) ORDER BY id`, [[...ids]]);
+
+  // Cuotas con las mismas reglas del panel (se calculan con toda la habitación, se muestran solo las nuestras)
+  const cuotas = new Map();
+  for (const h of habs) {
+    const resultado = cuotasHabitacion({
+      total: Number(h.total),
+      precioNino: Number(h.precio_nino),
+      stack: !!h.es_stack,
+      personas: personas.filter((p) => p.habitacion_id === h.id).map((p) => ({
+        id: p.id, nombre: p.nombre, esNino: !!p.es_nino, esGratis: !!p.es_gratis, esStack: !!p.es_stack,
+      })),
+    }, r.edad_minima_pago);
+    for (const c of resultado) cuotas.set(c.id, c);
+  }
+
+  const numeroDe = new Map(habs.map((h) => [h.id, h.numero]));
+  const porPersona = personas.filter((p) => ids.has(p.id)).map((p) => {
+    const c = cuotas.get(p.id) || { cuota: 0, paga: false };
+    const suyos = pagos.filter((pg) => pg.persona_id === p.id);
+    const pagado = redondear(suyos.reduce((s, pg) => s + Number(pg.monto), 0));
+    const cuota = redondear(c.cuota);
+    return {
+      nombre: p.nombre,
+      habitacion: numeroDe.get(p.habitacion_id) ?? null,
+      esNino: !!p.es_nino,
+      paga: c.paga,
+      cuota,
+      pagado,
+      pendiente: redondear(Math.max(0, cuota - pagado)),
+    };
+  });
+
+  const nombreDe = new Map(personas.map((p) => [p.id, p.nombre]));
+  const lista = pagos
+    .map((pg) => ({
+      mes: pg.mes, anio: Number(pg.anio), monto: Number(pg.monto),
+      fechaRecibido: pg.fecha_recibido || null, persona: nombreDe.get(pg.persona_id) || null,
+    }))
+    .sort((a, b) => a.anio - b.anio || ordenMes(a.mes) - ordenMes(b.mes));
+
+  const meses = new Map();
+  for (const pg of lista) {
+    const clave = `${pg.anio}-${pg.mes}`;
+    if (!meses.has(clave)) meses.set(clave, { mes: pg.mes, anio: pg.anio, monto: 0 });
+    meses.get(clave).monto = redondear(meses.get(clave).monto + pg.monto);
+  }
+
+  const total = redondear(porPersona.reduce((s, p) => s + p.cuota, 0));
+  const pagado = redondear(porPersona.reduce((s, p) => s + p.pagado, 0));
+  return {
+    divisa: r.viaje_divisa || r.divisa,
+    habitaciones: habs.map((h) => h.numero),
+    total,
+    pagado,
+    pendiente: redondear(porPersona.reduce((s, p) => s + p.pendiente, 0)),
+    porPersona,
+    porMes: [...meses.values()],
+    pagos: lista,
+  };
 };
 
 const puedeSubirComprobante = (estado) => ['pendiente', 'contactado', 'confirmada'].includes(estado);
 
-/** GET /api/public/reservas/:codigo?t=token — lo que ve el cliente de su reserva. */
-export const consultarReservaPublica = async (codigo, token) => {
-  const r = await buscarPorCodigo(codigo, token);
+/**
+ * GET /api/public/reservas/:codigo?t=token  (o ?correo=...) — lo que ve el cliente de su reserva.
+ * Si ya fue convertida en habitación, incluye `cuenta` con lo pagado, lo pendiente y los pagos por mes.
+ */
+export const consultarReservaPublica = async (codigo, credencial) => {
+  const r = await buscarPorCodigo(codigo, credencial);
   const [pasajeros] = await pool.query(
     'SELECT nombre, edad, es_nino FROM reservas_web_pasajeros WHERE reserva_id = ? ORDER BY posicion', [r.id]);
   const [[{ n }]] = await pool.query(
@@ -343,12 +458,13 @@ export const consultarReservaPublica = async (codigo, token) => {
     comprobantes: Number(n),
     puedeSubirComprobante: puedeSubirComprobante(estado) && Number(n) < MAX_COMPROBANTES_POR_RESERVA,
     createdAt: r.created_at,
+    cuenta: r.estado === 'confirmada' ? await estadoDeCuenta(r) : null,
   };
 };
 
-/** POST /api/public/reservas/:codigo/comprobante?t=token — { nombre, mime, datos (base64) }. */
-export const subirComprobantePublico = async (codigo, token, { nombre, mime, datos } = {}) => {
-  const r = await buscarPorCodigo(codigo, token);
+/** POST /api/public/reservas/:codigo/comprobante?t=token (o ?correo=) — { nombre, mime, datos (base64) }. */
+export const subirComprobantePublico = async (codigo, credencial, { nombre, mime, datos } = {}) => {
+  const r = await buscarPorCodigo(codigo, credencial);
   if (!puedeSubirComprobante(estadoEfectivo(r))) {
     throw new ErrorReserva(409, 'Esta reserva ya no acepta comprobantes.');
   }

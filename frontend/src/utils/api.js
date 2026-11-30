@@ -381,3 +381,35 @@ export const marcarInvitacionResena = (id, accion) =>
 export const fetchResenasViaje = (viajeId) => request(`/api/viajes/${viajeId}/resenas`);
 export const generarInvitacionesResena = (viajeId) =>
   request(`/api/viajes/${viajeId}/resenas/invitaciones`, { method: 'POST' });
+
+// ─── SOLICITUDES DE LA PÁGINA (cotizaciones de vuelo y contacto) ─────────────
+/** Listado paginado con filtros por cualquier propiedad + fechaDesde/fechaHasta → { data: { data, isThereNextPage, page, limit } } */
+export const fetchCotizacionesVuelo = (params = {}) => request(`/api/cotizaciones-vuelo${query(params)}`);
+/** { pendiente, contactado, cotizada, vendida, descartada } */
+export const fetchContadoresCotizaciones = () => request('/api/cotizaciones-vuelo/contadores');
+/** { estado?, precioCotizado?, divisa?, notaInterna? } → cotización + logId */
+export const atenderCotizacionVuelo = (id, cambios) =>
+  request(`/api/cotizaciones-vuelo/${id}`, { method: 'PATCH', body: JSON.stringify(cambios) });
+export const fetchMensajesContacto = (params = {}) => request(`/api/mensajes-contacto${query(params)}`);
+/** { pendiente, leido, respondido, archivado } */
+export const fetchContadoresMensajes = () => request('/api/mensajes-contacto/contadores');
+/** { estado?, notaInterna? } → mensaje + logId */
+export const atenderMensajeContacto = (id, cambios) =>
+  request(`/api/mensajes-contacto/${id}`, { method: 'PATCH', body: JSON.stringify(cambios) });
+/** { reservasWeb, cotizacionesVuelo, mensajesContacto, resenas, total } según permisos */
+export const fetchPendientesWeb = () => request('/api/web/pendientes');
+
+// ─── CONTENIDO DEL SITIO (sadojtours.com) ───────────────────────────────────
+export const fetchSitioGeneral = () => request('/api/sitio/general');
+export const guardarSitioGeneral = (datos) => request('/api/sitio/general', { method: 'PUT', body: JSON.stringify(datos) });
+export const fetchSitioNosotros = () => request('/api/sitio/nosotros');
+export const guardarSitioNosotros = (datos) => request('/api/sitio/nosotros', { method: 'PUT', body: JSON.stringify(datos) });
+/** Sube una foto { nombre, mime, datos (base64), uso: 'galeria' | 'sitio' } → { id, url } */
+export const subirFotoSitio = (foto) => request('/api/sitio/fotos', { method: 'POST', body: JSON.stringify(foto) });
+/** CRUD de 'faq' | 'paginas' | 'galeria' | 'vuelos/rutas' */
+export const sitioRecurso = (recurso) => ({
+  listar: (params = {}) => request(`/api/sitio/${recurso}${query(params)}`),
+  crear: (datos) => request(`/api/sitio/${recurso}`, { method: 'POST', body: JSON.stringify(datos) }),
+  actualizar: (id, datos) => request(`/api/sitio/${recurso}/${id}`, { method: 'PUT', body: JSON.stringify(datos) }),
+  eliminar: (id) => request(`/api/sitio/${recurso}/${id}`, { method: 'DELETE' }),
+});

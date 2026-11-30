@@ -4,6 +4,7 @@
 // `reservasNuevas`: reservas que llegaron desde la página (solo con permiso 'reservas_web' y de viajes visibles).
 // `reservasCambio`: true si cambió algo de reservas web (para refrescar la bandeja y el contador del menú).
 // `resenasCambio`: true si llegó o se moderó una reseña (solo con permiso 'sitio_web').
+// `solicitudesCambio`: true si llegó o se atendió una cotización de vuelo o un mensaje de contacto (permiso 'reservas_web').
 // Los cambios de 'web' (la página) y 'sistema' (tareas programadas) no cuentan como usuarios.
 import { asyncRouter } from '../utils/asyncRouter.js';
 import pool from '../db.js';
@@ -20,7 +21,7 @@ router.get('/', async (req, res) => {
 
   if (!Number.isInteger(desde) || desde < 0) {
     const [[{ ultimo }]] = await pool.query('SELECT COALESCE(MAX(id), 0) AS ultimo FROM cambios');
-    return res.json({ ultimo: Number(ultimo), usuarios: [], reservasNuevas: [], reservasCambio: false, resenasCambio: false });
+    return res.json({ ultimo: Number(ultimo), usuarios: [], reservasNuevas: [], reservasCambio: false, resenasCambio: false, solicitudesCambio: false });
   }
 
   // Sin cambios nuevos (lo normal) basta una consulta por la clave primaria
@@ -51,7 +52,10 @@ router.get('/', async (req, res) => {
   const resenasCambio = tienePermiso(req.auth, 'sitio_web')
     && ajenos.some((f) => String(f.ruta).startsWith('/api/resenas') || /^\/api\/viajes\/\d+\/resenas/.test(f.ruta) || deshizo(f));
 
-  res.json({ ultimo, usuarios, reservasNuevas, reservasCambio, resenasCambio });
+  const solicitudesCambio = tienePermiso(req.auth, 'reservas_web')
+    && ajenos.some((f) => /^\/api\/(cotizaciones-vuelo|mensajes-contacto)/.test(f.ruta) || deshizo(f));
+
+  res.json({ ultimo, usuarios, reservasNuevas, reservasCambio, resenasCambio, solicitudesCambio });
 });
 
 export default router;

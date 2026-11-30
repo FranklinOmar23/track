@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutGrid, Briefcase, Archive, BarChart3, Clock, Users, Plus, Menu, X,
   ChevronDown, KeyRound, LogOut, ShieldCheck,
-  Contact, Inbox, Star,
+  Contact, Inbox, Star, Send, Globe,
 } from 'lucide-react';
 import { useHabitacionesContext } from '../../Context/HabitacionesContext';
 import { useAuthContext } from '../../Context/AuthContext';
@@ -14,8 +14,8 @@ import AvisosExito from '../common/AvisosExito';
 import InterruptorTema from '../common/InterruptorTema';
 import DialogoConfirmacion from '../common/DialogoConfirmacion';
 import AvisoReservaNueva from '../reservasWeb/AvisoReservaNueva';
-import { fetchContadoresReservas, fetchContadoresResenas } from '../../utils/api';
-import { useAlCambiarReservas, useAlCambiarResenas } from '../../utils/enVivo';
+import { fetchContadoresReservas, fetchContadoresResenas, fetchPendientesWeb } from '../../utils/api';
+import { useAlCambiarReservas, useAlCambiarResenas, useAlCambiarSolicitudes } from '../../utils/enVivo';
 
 /** Logo de la marca: cuadro verde con la inicial + nombre. */
 export const Marca = ({ claro = true }) => (
@@ -143,6 +143,47 @@ const usePendientesResenas = (activo) => {
   return n;
 };
 
+/** Cotizaciones de vuelo + mensajes de contacto sin atender (contador del menú). */
+const usePendientesSolicitudes = (activo) => {
+  const [n, setN] = useState(0);
+  const cargar = () => {
+    if (!activo) return;
+    fetchPendientesWeb().then((c) => setN((c.cotizacionesVuelo || 0) + (c.mensajesContacto || 0))).catch(() => {});
+  };
+  useEffect(cargar, [activo]);
+  useAlCambiarSolicitudes(cargar);
+  return n;
+};
+
+/** Grupo del menú que se abre y se cierra; recuerda cómo lo dejó el usuario (localStorage). */
+const SeccionPlegable = ({ titulo, clave, forzarAbierta = false, pendientes = 0, children }) => {
+  const [abierta, setAbierta] = useState(() => {
+    try { return localStorage.getItem(clave) !== '0'; } catch { return true; }
+  });
+  const visible = abierta || forzarAbierta;
+  const alternar = () => {
+    const nueva = !visible;
+    setAbierta(nueva);
+    try { localStorage.setItem(clave, nueva ? '1' : '0'); } catch { /* sin almacenamiento */ }
+  };
+  const idLista = `menu-${clave}`;
+  return (
+    <div className="mt-6">
+      <button type="button" onClick={alternar} aria-expanded={visible} aria-controls={idLista}
+        className="w-full mb-2 px-3 h-7 flex items-center gap-2 rounded-md text-[11px] font-semibold tracking-wider text-white/40 hover:text-white/70 hover:bg-white/5 transition-colors">
+        <span className="flex-1 text-left">{titulo}</span>
+        {!visible && pendientes > 0 && (
+          <span className="min-w-[1.25rem] h-[18px] px-1.5 rounded-full bg-orange-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums tracking-normal">
+            {pendientes}
+          </span>
+        )}
+        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${visible ? '' : '-rotate-90'}`} />
+      </button>
+      {visible && <nav id={idLista} className="space-y-1">{children}</nav>}
+    </div>
+  );
+};
+
 /** Contenido del menú lateral (se usa fijo en escritorio y como cajón en móvil). */
 const Lateral = ({ onNuevoViaje, onNavegar }) => {
   const { state } = useHabitacionesContext();
@@ -156,6 +197,7 @@ const Lateral = ({ onNuevoViaje, onNavegar }) => {
   const pendientesWeb = usePendientesWeb(verReservas);
   const verSitio = puede('sitio_web');
   const pendientesResenas = usePendientesResenas(verSitio);
+  const pendientesSolicitudes = usePendientesSolicitudes(verReservas);
 
   return (
     <div className="h-full flex flex-col px-4 py-5" style={{ background: 'var(--lateral)' }}>
@@ -174,13 +216,19 @@ const Lateral = ({ onNuevoViaje, onNavegar }) => {
       </nav>
 
       {(verReservas || verSitio) && (
-        <>
-          <p className="mt-6 mb-2 px-3 text-[11px] font-semibold tracking-wider text-white/40">PÁGINA WEB</p>
-          <nav className="space-y-1">
-            {verReservas && <ItemMenu to="/reservas-web" icono={Inbox} label="Reservas web" contador={pendientesWeb} alerta onNavegar={onNavegar} />}
-            {verSitio && <ItemMenu to="/resenas" icono={Star} label="Reseñas" contador={pendientesResenas} onNavegar={onNavegar} />}
-          </nav>
-        </>
+        <SeccionPlegable
+          titulo="PÁGINA WEB"
+          clave="sadoj_menu_web"
+          // Abierta a la fuerza si estás en una de sus pantallas; si no, como la dejó el usuario
+          forzarAbierta={['/reservas-web', '/solicitudes-web', '/resenas', '/sitio-web'].some((r) => pathname.startsWith(r))}
+          // Plegada: avisa cuánto espera respuesta (reservas + solicitudes + reseñas)
+          pendientes={(verReservas ? pendientesWeb + pendientesSolicitudes : 0) + (verSitio ? pendientesResenas : 0)}
+        >
+          {verReservas && <ItemMenu to="/reservas-web" icono={Inbox} label="Reservas web" contador={pendientesWeb} alerta onNavegar={onNavegar} />}
+          {verReservas && <ItemMenu to="/solicitudes-web" icono={Send} label="Solicitudes" contador={pendientesSolicitudes} alerta onNavegar={onNavegar} />}
+          {verSitio && <ItemMenu to="/resenas" icono={Star} label="Reseñas" contador={pendientesResenas} onNavegar={onNavegar} />}
+          {verSitio && <ItemMenu to="/sitio-web" icono={Globe} label="Contenido del sitio" onNavegar={onNavegar} />}
+        </SeccionPlegable>
       )}
 
       {puede('crear_viajes') && (

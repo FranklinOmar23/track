@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useReducer, useRef } from 'react'
 import * as api from '../utils/api';
 import { useAuthContext } from './AuthContext';
 import { avisarExito, avisarInfo } from '../utils/avisos';
-import { emitirCambiosRemotos, emitirReservasNuevas, avisarCambioReservas, avisarCambioResenas } from '../utils/enVivo';
+import { emitirCambiosRemotos, emitirReservasNuevas, avisarCambioReservas, avisarCambioResenas, avisarCambioSolicitudes } from '../utils/enVivo';
 
 const INTERVALO_EN_VIVO_MS = 4000;
 
@@ -163,6 +163,7 @@ export const HabitacionesProvider = ({ children }) => {
         if (!primera && r.reservasNuevas?.length) emitirReservasNuevas(r.reservasNuevas);
         if (!primera && (r.reservasCambio || r.reservasNuevas?.length)) avisarCambioReservas();
         if (!primera && r.resenasCambio) avisarCambioResenas();
+        if (!primera && r.solicitudesCambio) avisarCambioSolicitudes();
         if (!huboAjenos) return;
         const viajeId = viajeAbiertoRef.current;
         const [viajes, habitaciones] = await Promise.all([

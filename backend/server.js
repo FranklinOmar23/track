@@ -32,6 +32,9 @@ import resenasRoutes, { resenasViajeRouter } from './routes/resenas.js';
 import publicResenasRoutes from './routes/publicResenas.js';
 import { programarExpiracionReservas } from './utils/reservasWeb.js';
 import { montarSwagger } from './utils/swagger.js';
+import sitioRoutes from './routes/sitio.js';
+import publicSitioRoutes from './routes/publicSitio.js';
+import { cotizacionesRouter, mensajesRouter, pendientesRouter } from './routes/solicitudesWeb.js';
 
 dotenv.config();
 
@@ -75,6 +78,7 @@ app.use(/^\/api\/public\/reservas\/[^/]+\/comprobante$/, express.json({ limit: '
 // Fotos de la ficha web del viaje y de las reseñas: hasta 10 MB
 app.use(/^\/api\/public\/resenas\/invitacion\/[^/]+$/, express.json({ limit: '14mb' }));
 app.use(/^\/api\/viajes\/\d+\/pagina\/fotos$/, express.json({ limit: '14mb' }));
+app.use('/api/sitio/fotos', express.json({ limit: '14mb' }));
 app.use(express.json());
 // También aceptar bodies form-urlencoded para compatibilidad con proxies
 // que puedan transformar la petición (Hostinger, formularios, etc.).
@@ -199,6 +203,7 @@ app.use('/api/public/reservas', publicReservasRoutes); // reservas desde sadojto
 app.use('/api/public/viajes', publicViajesRoutes); // viajes publicados y su ficha, sin login
 app.use('/api/public/archivos', publicArchivosRoutes); // fotos del sitio, sin login
 app.use('/api/public/resenas', publicResenasRoutes); // reseñas aprobadas y enlaces de reseña, sin login
+app.use('/api/public', publicSitioRoutes); // contenido del sitio, galería, rutas de vuelo, cotización y contacto, sin login
 
 app.use('/api/habitaciones', requireAuth, habitacionesRoutes);
 app.use('/api/personas', requireAuth, personasRoutes);
@@ -216,6 +221,10 @@ app.use('/api/comprobantes', requireAuth, comprobantesRoutes);
 app.use('/api/clientes', requireAuth, clientesRoutes);
 app.use('/api/reservas-web', requireAuth, requierePermiso('reservas_web'), reservasWebRoutes);
 app.use('/api/resenas', requireAuth, requierePermiso('sitio_web'), resenasRoutes);
+app.use('/api/sitio', requireAuth, requierePermiso('sitio_web'), sitioRoutes); // contenido de la página web
+app.use('/api/cotizaciones-vuelo', requireAuth, requierePermiso('reservas_web'), cotizacionesRouter);
+app.use('/api/mensajes-contacto', requireAuth, requierePermiso('reservas_web'), mensajesRouter);
+app.use('/api/web', requireAuth, pendientesRouter); // /pendientes: avisos del panel
 
 // Swagger: /api/docs (UI) y /api/docs.json (spec). Va después de todas las rutas porque las lee de app.
 montarSwagger(app);

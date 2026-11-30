@@ -36,6 +36,11 @@ const TAGS = {
   '/api/clientes': 'Clientes',
   '/api/reservas-web': 'Reservas web',
   '/api/resenas': 'Reseñas',
+  '/api/public': 'Público · Sitio (contenido, galería, vuelos, contacto)',
+  '/api/sitio': 'Sitio web (contenido)',
+  '/api/cotizaciones-vuelo': 'Cotizaciones de vuelo',
+  '/api/mensajes-contacto': 'Mensajes de contacto',
+  '/api/web': 'Avisos del panel',
 };
 
 // Detalles opcionales por "METODO /ruta/openapi"
@@ -72,6 +77,49 @@ const DETALLES = {
     },
   },
   'GET /api/health': { summary: 'Estado del backend' },
+  'POST /api/public/vuelos/cotizacion': {
+    summary: 'El cliente pide una cotización de vuelo (queda pendiente en el panel)',
+    requestBody: {
+      required: true,
+      content: {
+        'application/json': {
+          example: {
+            tipoViaje: 'ida_vuelta', origen: 'Santo Domingo (SDQ)', destino: 'Miami (MIA)',
+            fechaSalida: '2027-02-01', fechaRegreso: '2027-02-10', adultos: 2, ninos: 1, clase: 'economica',
+            nombre: 'Ana Pérez', whatsapp: '809-555-0142', correo: 'ana@correo.com', nota: 'Flexible ±2 días',
+            captcha: '', website: '',
+          },
+        },
+      },
+    },
+  },
+  'POST /api/public/contacto': {
+    summary: 'Mensaje del formulario de contacto (queda pendiente en el panel)',
+    requestBody: {
+      required: true,
+      content: {
+        'application/json': {
+          example: {
+            nombre: 'Luis Gómez', whatsapp: '809-555-0000', correo: 'luis@correo.com', motivo: 'Grupos',
+            mensaje: 'Somos 20 personas y queremos ir a Samaná.', captcha: '', website: '',
+          },
+        },
+      },
+    },
+  },
+  'GET /api/public/reservas/{codigo}': {
+    summary: 'El cliente consulta su reserva (código + correo o token)',
+    description:
+      'Se identifica con `correo` (el usado al reservar) o con `t` (token del enlace). '
+      + 'Si la reserva ya fue convertida en habitación, `cuenta` trae total, pagado, pendiente, '
+      + 'detalle por persona (`porPersona`), lo abonado por mes (`porMes`) y la lista de `pagos`. '
+      + 'Tras 8 intentos fallidos por IP responde 429 durante 15 minutos.',
+    parameters: [
+      { name: 'codigo', in: 'path', required: true, schema: { type: 'string', example: 'SDJ-26-00001' } },
+      { name: 'correo', in: 'query', schema: { type: 'string', format: 'email' } },
+      { name: 't', in: 'query', schema: { type: 'string' } },
+    ],
+  },
 };
 
 /** Convierte el regexp con el que Express 4 guarda un montaje (`app.use('/api/x', ...)`) a su ruta. */
