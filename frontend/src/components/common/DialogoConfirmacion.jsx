@@ -48,7 +48,7 @@ const DialogoConfirmacion = () => {
             <h3 id="dialogo-titulo" className="mt-4 text-lg font-bold text-slate-900">{actual.titulo}</h3>
             {actual.mensaje && <p id="dialogo-mensaje" className="mt-2 text-sm text-slate-600 leading-relaxed">{actual.mensaje}</p>}
             {actual.detalle && (
-              <p className="mt-3 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-left break-words">{actual.detalle}</p>
+              <p className="mt-3 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-left break-words whitespace-pre-line">{actual.detalle}</p>
             )}
           </div>
           <div className="grid grid-cols-2 gap-3 px-6 pb-6">

@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useReducer, useRef } from 'react'
 import * as api from '../utils/api';
 import { useAuthContext } from './AuthContext';
 import { avisarExito, avisarInfo } from '../utils/avisos';
-import { emitirCambiosRemotos } from '../utils/enVivo';
+import { emitirCambiosRemotos, emitirReservasNuevas, avisarCambioReservas, avisarCambioResenas } from '../utils/enVivo';
 
 const INTERVALO_EN_VIVO_MS = 4000;
 
@@ -156,8 +156,13 @@ export const HabitacionesProvider = ({ children }) => {
       consultando = true;
       try {
         const r = await api.fetchCambios(ultimo);
-        const huboAjenos = ultimo !== null && r.usuarios.length > 0;
+        const primera = ultimo === null;
+        const huboAjenos = !primera && r.usuarios.length > 0;
         ultimo = r.ultimo;
+        // Reservas web (llegan de la página o vencen solas): avisar y refrescar la bandeja sin recargar todo
+        if (!primera && r.reservasNuevas?.length) emitirReservasNuevas(r.reservasNuevas);
+        if (!primera && (r.reservasCambio || r.reservasNuevas?.length)) avisarCambioReservas();
+        if (!primera && r.resenasCambio) avisarCambioResenas();
         if (!huboAjenos) return;
         const viajeId = viajeAbiertoRef.current;
         const [viajes, habitaciones] = await Promise.all([

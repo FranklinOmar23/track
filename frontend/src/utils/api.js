@@ -339,3 +339,45 @@ export const importarClientes = (simular = false) =>
 /** Junta la ficha `otroId` con la `id` (sus viajes pasan a `id` y la otra se borra). */
 export const unirClientes = (id, otroId) =>
   request(`/api/clientes/${id}/unir`, { method: 'POST', body: JSON.stringify({ otroId }) });
+
+// ─── RESERVAS WEB (desde sadojtours.com) ─────────────────────────────────────
+/** Listado paginado. Filtros: { q, estado, viajeId, fechaDesde, fechaHasta, page, limit, ...cualquier propiedad }
+ *  → { data: { data: reserva[], isThereNextPage, page, limit } } */
+export const fetchReservasWeb = (params = {}) => request(`/api/reservas-web${query(params)}`);
+/** Cantidad por estado: { todas, pendiente, contactado, confirmada, rechazada, cancelada, expirada }. */
+export const fetchContadoresReservas = (params = {}) => request(`/api/reservas-web/contadores${query(params)}`);
+export const fetchReservaWeb = (id) => request(`/api/reservas-web/${id}`);
+/** Clientes que coinciden con la reserva por documento o teléfono. */
+export const fetchCoincidenciasReserva = (id) => request(`/api/reservas-web/${id}/coincidencias`);
+/** { estado: 'contactado' | 'rechazada' | 'cancelada', motivo? } */
+export const cambiarEstadoReserva = (id, datos) =>
+  request(`/api/reservas-web/${id}/estado`, { method: 'PATCH', body: JSON.stringify(datos) });
+/** { cliente, habitacion, personas?, titularIndex?, abono? } — ver backend/utils/reservasWeb.js */
+export const convertirReservaWeb = (id, datos) =>
+  request(`/api/reservas-web/${id}/convertir`, { method: 'POST', body: JSON.stringify(datos) });
+
+// ─── PÁGINA WEB DEL VIAJE (ficha en sadojtours.com) ──────────────────────────
+/** Ficha completa: { publicado, destacado, contenido, fotos, itinerario, incluye, noIncluye, amenidades, tarifas,
+ *  cupo, reservasHasta, planPago, seo, disponibilidad, pendientes, faltanParaPublicar, actualizadoAt, urlPublica } */
+export const fetchPaginaViaje = (viajeId) => request(`/api/viajes/${viajeId}/pagina`);
+export const guardarPaginaViaje = (viajeId, datos) =>
+  request(`/api/viajes/${viajeId}/pagina`, { method: 'PUT', body: JSON.stringify(datos) });
+/** Sube una foto { nombre, mime, datos (base64) } → { id, url } */
+export const subirFotoViaje = (viajeId, foto) =>
+  request(`/api/viajes/${viajeId}/pagina/fotos`, { method: 'POST', body: JSON.stringify(foto) });
+
+// ─── RESEÑAS ─────────────────────────────────────────────────────────────────
+/** Listado paginado: { estado, destacada, viajeId, calificacion, page, limit, … } → { data: { data, isThereNextPage, page, limit } } */
+export const fetchResenas = (params = {}) => request(`/api/resenas${query(params)}`);
+/** { pendiente, aprobada, rechazada, destacada, promedio } */
+export const fetchContadoresResenas = (params = {}) => request(`/api/resenas/contadores${query(params)}`);
+/** { estado?: 'aprobada' | 'rechazada' | 'pendiente', destacada?: bool } → { id, estado, destacada, logId } */
+export const moderarResena = (id, cambios) =>
+  request(`/api/resenas/${id}`, { method: 'PATCH', body: JSON.stringify(cambios) });
+/** accion: 'enviada' | 'recordada' | 'agradecida' */
+export const marcarInvitacionResena = (id, accion) =>
+  request(`/api/resenas/invitaciones/${id}`, { method: 'PATCH', body: JSON.stringify({ accion }) });
+/** Pestaña Reseñas del viaje: { viaje, resumen, pasajeros, diasVigencia } */
+export const fetchResenasViaje = (viajeId) => request(`/api/viajes/${viajeId}/resenas`);
+export const generarInvitacionesResena = (viajeId) =>
+  request(`/api/viajes/${viajeId}/resenas/invitaciones`, { method: 'POST' });

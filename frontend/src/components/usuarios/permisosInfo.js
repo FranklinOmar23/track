@@ -7,4 +7,6 @@ export const PERMISOS_INFO = [
   { clave: 'actividad', titulo: 'Ver actividad', descripcion: 'Registro de actividad y deshacer' },
   { clave: 'clientes', titulo: 'Ver clientes', descripcion: 'Fichas, teléfonos y viajes de cada cliente' },
   { clave: 'clientes_editar', titulo: 'Editar clientes', descripcion: 'Crear fichas y enlazar personas' },
+  { clave: 'reservas_web', titulo: 'Reservas web', descripcion: 'Ver, contactar, rechazar y convertir reservas de la página' },
+  { clave: 'sitio_web', titulo: 'Reseñas y sitio web', descripcion: 'Pedir y moderar reseñas, y editar el contenido del sitio' },
 ];

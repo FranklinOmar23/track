@@ -8,15 +8,17 @@ import { registrarLog } from '../utils/log.js';
 const router = asyncRouter();
 
 export const MAX_COMPROBANTE = 5 * 1024 * 1024; // 5 MB
-const TIPOS = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'];
+export const TIPOS = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'];
 const ENTIDADES = {
   transferencia: 'SELECT viaje_id FROM transferencias WHERE id = ?',
   penalidad: 'SELECT viaje_id FROM penalidades WHERE id = ?',
   pago: `SELECT h.viaje_id FROM pagos pg JOIN personas p ON p.id = pg.persona_id
          JOIN habitaciones h ON h.id = p.habitacion_id WHERE pg.id = ?`,
+  // Comprobante que el cliente subió con su reserva desde la página
+  reserva_web: 'SELECT viaje_id FROM reservas_web WHERE id = ?',
 };
 
-const NOMBRES = { pago: 'un pago', transferencia: 'una transferencia', penalidad: 'una penalidad' };
+const NOMBRES = { pago: 'un pago', transferencia: 'una transferencia', penalidad: 'una penalidad', reserva_web: 'una reserva web' };
 
 /** Viaje al que pertenece la transferencia o el pago (o null). */
 const viajeDe = async (entidad, entidadId) => {

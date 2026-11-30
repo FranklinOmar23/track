@@ -1,3 +1,5 @@
 node_modules/
 .env
 .env.example
+# Informes de scripts de migración
+scripts/salida/

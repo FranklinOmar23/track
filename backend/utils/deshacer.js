@@ -6,6 +6,9 @@
 
 import { ajustarTipoPorAdultos, reordenarPosiciones } from './habitacion.js';
 import { fotoHabitacion, firmaHabitacion } from './auditoria.js';
+import { disponibilidad } from './reservasWeb.js';
+import { fotoViajeWeb, restaurarViajeWeb } from './viajeWeb.js';
+import { fotoPagina, guardarPagina } from './paginaWeb.js';
 
 export class ErrorDeshacer extends Error {}
 
@@ -390,6 +393,102 @@ export const OPERACIONES = {
     await conn.query(
       `UPDATE viajes SET ${campos.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`,
       [...campos.map((c) => d.antes[c]), d.viajeId]);
+  },
+
+  // ── Reservas web ──
+  // Marcar contactada / rechazar / cancelar. Si vuelve a pendiente o contactada con el plazo vigente,
+  // recupera su cupo: solo se permite si todavía hay lugar.
+  'reserva_web.estado': async (conn, d) => {
+    // Mismo orden de bloqueo que las reservas nuevas (viaje → reserva) para no cruzarse con ellas
+    const [base] = await conn.query('SELECT viaje_id FROM reservas_web WHERE id = ?', [d.reservaId]);
+    if (!base[0]) throw new ErrorDeshacer('La reserva ya no existe.');
+    const [vs] = base[0].viaje_id
+      ? await conn.query('SELECT id, web_cupo FROM viajes WHERE id = ? FOR UPDATE', [base[0].viaje_id])
+      : [[]];
+    const [rows] = await conn.query(
+      'SELECT viaje_id, estado, adultos, ninos, origen, (hold_hasta > NOW()) AS vigente FROM reservas_web WHERE id = ? FOR UPDATE',
+      [d.reservaId]);
+    const r = rows[0];
+    if (!r) throw new ErrorDeshacer('La reserva ya no existe.');
+    if (!igual(r.estado, d.despues.estado)) throw new ErrorDeshacer(CAMBIO_POSTERIOR);
+    if (['pendiente', 'contactado'].includes(d.antes.estado) && Number(r.vigente) && r.origen === 'web' && vs[0]) {
+      const disp = await disponibilidad(conn, vs[0]);
+      if (disp.libres < Number(r.adultos) + Number(r.ninos)) {
+        throw new ErrorDeshacer('Ya no quedan cupos web para volver a apartar esta reserva.');
+      }
+    }
+    await conn.query(
+      'UPDATE reservas_web SET estado = ?, motivo_rechazo = ?, estado_por = ?, estado_at = ?, updated_at = NOW() WHERE id = ?',
+      [d.antes.estado, d.antes.motivo_rechazo ?? null, d.antes.estado_por ?? null, fecha(d.antes.estado_at), d.reservaId]);
+  },
+
+  // Convertir en habitación: quita lo creado (habitación o personas agregadas, abono, cliente nuevo) y
+  // devuelve la reserva a su estado anterior. Solo si nada de eso cambió después.
+  'reserva_web.convertir': async (conn, d) => {
+    const [rows] = await conn.query('SELECT estado, habitacion_id FROM reservas_web WHERE id = ? FOR UPDATE', [d.reservaId]);
+    const r = rows[0];
+    if (!r) throw new ErrorDeshacer('La reserva ya no existe.');
+    if (r.estado !== 'confirmada' || !igual(r.habitacion_id, d.habitacionId)) throw new ErrorDeshacer(CAMBIO_POSTERIOR);
+    if (!(await existe(conn, 'habitaciones', d.habitacionId))) throw new ErrorDeshacer('La habitación ya no existe.');
+    await viajeAbiertoPorHabitacion(conn, d.habitacionId);
+
+    const ids = d.personaIds;
+    const [personas] = await conn.query('SELECT id, habitacion_id FROM personas WHERE id IN (?)', [ids]);
+    if (personas.some((p) => p.habitacion_id !== d.habitacionId)) throw new ErrorDeshacer(CAMBIO_POSTERIOR);
+    const [pagos] = await conn.query('SELECT id, monto FROM pagos WHERE persona_id IN (?)', [ids]);
+    if (pagos.some((p) => p.id !== d.pago?.id)) {
+      throw new ErrorDeshacer('Después se registraron más pagos de estas personas; elimínalos primero.');
+    }
+    const abono = d.pago && pagos.find((p) => p.id === d.pago.id);
+    if (abono && !igual(abono.monto, d.pago.monto)) throw new ErrorDeshacer(CAMBIO_POSTERIOR);
+    if (d.habitacionCreada) {
+      const [otras] = await conn.query('SELECT id FROM personas WHERE habitacion_id = ? AND id NOT IN (?)', [d.habitacionId, ids]);
+      if (otras.length) throw new ErrorDeshacer('Después se agregaron más personas a esta habitación. Deshaz primero esos cambios.');
+    }
+    if (d.clienteCreadoId) {
+      const [enlazadas] = await conn.query('SELECT id FROM personas WHERE cliente_id = ? AND id NOT IN (?)', [d.clienteCreadoId, ids]);
+      if (enlazadas.length) throw new ErrorDeshacer('Después se enlazaron más viajes a este cliente. Deshaz primero esos cambios.');
+    }
+
+    if (d.pago) await conn.query("DELETE FROM comprobantes WHERE entidad = 'pago' AND entidad_id = ?", [d.pago.id]);
+    if (d.habitacionCreada) {
+      // Las personas y sus pagos se borran en cascada
+      await conn.query('DELETE FROM habitaciones WHERE id = ?', [d.habitacionId]);
+    } else {
+      await conn.query('DELETE FROM personas WHERE id IN (?)', [ids]);
+      if (d.tipoHabitacionAntes) await conn.query('UPDATE habitaciones SET tipo = ? WHERE id = ?', [d.tipoHabitacionAntes, d.habitacionId]);
+    }
+    if (d.clienteCreadoId) await conn.query('DELETE FROM clientes WHERE id = ?', [d.clienteCreadoId]);
+    await conn.query(
+      `UPDATE reservas_web SET estado = ?, estado_por = ?, estado_at = ?, cliente_id = (SELECT c.id FROM clientes c WHERE c.id = ?),
+         habitacion_id = NULL, convertida_por = NULL, convertida_at = NULL, updated_at = NOW() WHERE id = ?`,
+      [d.antes.estado, d.antes.estado_por ?? null, fecha(d.antes.estado_at), d.antes.cliente_id || 0, d.reservaId]);
+  },
+
+  // Moderación de una reseña (aprobar / rechazar / destacar)
+  'resena.moderar': async (conn, d) => {
+    const [rows] = await conn.query('SELECT estado, destacada FROM resenas WHERE id = ? FOR UPDATE', [d.resenaId]);
+    if (!rows[0]) throw new ErrorDeshacer('La reseña ya no existe.');
+    if (!mismosCampos(rows[0], d.despues)) throw new ErrorDeshacer(CAMBIO_POSTERIOR);
+    await conn.query('UPDATE resenas SET estado = ?, destacada = ?, moderada_por = ?, moderada_at = ? WHERE id = ?',
+      [d.antes.estado, d.antes.destacada, d.antes.moderada_por ?? null, fecha(d.antes.moderada_at), d.resenaId]);
+  },
+
+  // Ficha del viaje en la página web (pestaña "Página web": contenido, fotos, tarifas, cupos, SEO…)
+  'viaje.pagina': async (conn, d) => {
+    const actual = await fotoPagina(conn, d.viajeId);
+    if (!actual) throw new ErrorDeshacer('El viaje ya no existe.');
+    if (JSON.stringify(actual) !== JSON.stringify(d.despues)) throw new ErrorDeshacer(CAMBIO_POSTERIOR);
+    await viajeAbiertoPorViaje(conn, d.viajeId);
+    await guardarPagina(conn, d.viajeId, d.antes);
+  },
+
+  // Publicación web del viaje (cupo, fecha límite y tarifas) — registros hechos con el modal anterior
+  'viaje.web': async (conn, d) => {
+    const actual = await fotoViajeWeb(conn, d.viajeId);
+    if (!actual) throw new ErrorDeshacer('El viaje ya no existe.');
+    if (JSON.stringify(actual) !== JSON.stringify(d.despues)) throw new ErrorDeshacer(CAMBIO_POSTERIOR);
+    await restaurarViajeWeb(conn, d.viajeId, d.antes);
   },
 
   // Deshacer un cierre/reapertura: permitido aunque el viaje esté cerrado

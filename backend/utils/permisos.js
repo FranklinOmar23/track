@@ -3,7 +3,7 @@
 // - Resto: permisos sueltos + viajes que puede ver ("todos" o una lista).
 import pool from '../db.js';
 
-export const PERMISOS = ['editar', 'pagos', 'crear_viajes', 'reportes', 'actividad', 'clientes', 'clientes_editar'];
+export const PERMISOS = ['editar', 'pagos', 'crear_viajes', 'reportes', 'actividad', 'clientes', 'clientes_editar', 'reservas_web', 'sitio_web'];
 export const PERMISOS_TODOS = Object.fromEntries(PERMISOS.map((p) => [p, true]));
 
 export const MENSAJES = {
@@ -14,6 +14,8 @@ export const MENSAJES = {
   actividad: 'No tienes permiso para ver la actividad.',
   clientes: 'No tienes permiso para ver los clientes.',
   clientes_editar: 'No tienes permiso para editar clientes.',
+  reservas_web: 'No tienes permiso para gestionar las reservas web.',
+  sitio_web: 'No tienes permiso para gestionar las reseñas ni el sitio web.',
   admin: 'Solo un administrador puede hacer esto.',
   viaje: 'No tienes acceso a este viaje.',
 };

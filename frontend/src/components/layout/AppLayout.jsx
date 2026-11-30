@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutGrid, Briefcase, Archive, BarChart3, Clock, Users, Plus, Menu, X,
   ChevronDown, KeyRound, LogOut, ShieldCheck,
-  Contact,
+  Contact, Inbox, Star,
 } from 'lucide-react';
 import { useHabitacionesContext } from '../../Context/HabitacionesContext';
 import { useAuthContext } from '../../Context/AuthContext';
@@ -13,6 +13,9 @@ import { ModalCambiarPassword } from '../common/MenuUsuario';
 import AvisosExito from '../common/AvisosExito';
 import InterruptorTema from '../common/InterruptorTema';
 import DialogoConfirmacion from '../common/DialogoConfirmacion';
+import AvisoReservaNueva from '../reservasWeb/AvisoReservaNueva';
+import { fetchContadoresReservas, fetchContadoresResenas } from '../../utils/api';
+import { useAlCambiarReservas, useAlCambiarResenas } from '../../utils/enVivo';
 
 /** Logo de la marca: cuadro verde con la inicial + nombre. */
 export const Marca = ({ claro = true }) => (
@@ -28,7 +31,7 @@ export const Marca = ({ claro = true }) => (
   </div>
 );
 
-const ItemMenu = ({ to, icono: Icono, label, contador, activo, onNavegar }) => (
+const ItemMenu = ({ to, icono: Icono, label, contador, alerta = false, activo, onNavegar }) => (
   <NavLink
     to={to}
     end={to === '/'}
@@ -43,7 +46,8 @@ const ItemMenu = ({ to, icono: Icono, label, contador, activo, onNavegar }) => (
     <Icono className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} />
     <span className="flex-1">{label}</span>
     {contador > 0 && (
-      <span className="min-w-[1.5rem] h-5 px-1.5 rounded-full bg-white/10 text-[11px] font-semibold text-white/85 flex items-center justify-center tabular-nums">
+      <span className={`min-w-[1.5rem] h-5 px-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center tabular-nums ${
+        alerta ? 'bg-orange-600 text-white' : 'bg-white/10 text-white/85'}`}>
         {contador}
       </span>
     )}
@@ -115,6 +119,30 @@ const UsuarioMenu = ({ onNavegar }) => {
   );
 };
 
+/** Reservas web pendientes (para el contador del menú). Se refresca con los cambios en vivo. */
+const usePendientesWeb = (activo) => {
+  const [n, setN] = useState(0);
+  const cargar = () => {
+    if (!activo) return;
+    fetchContadoresReservas().then((c) => setN(c.pendiente || 0)).catch(() => {});
+  };
+  useEffect(cargar, [activo]);
+  useAlCambiarReservas(cargar);
+  return n;
+};
+
+/** Reseñas por revisar (contador del menú). */
+const usePendientesResenas = (activo) => {
+  const [n, setN] = useState(0);
+  const cargar = () => {
+    if (!activo) return;
+    fetchContadoresResenas().then((c) => setN(c.pendiente || 0)).catch(() => {});
+  };
+  useEffect(cargar, [activo]);
+  useAlCambiarResenas(cargar);
+  return n;
+};
+
 /** Contenido del menú lateral (se usa fijo en escritorio y como cajón en móvil). */
 const Lateral = ({ onNuevoViaje, onNavegar }) => {
   const { state } = useHabitacionesContext();
@@ -124,6 +152,10 @@ const Lateral = ({ onNuevoViaje, onNavegar }) => {
   const cerrados = state.viajes.length - activos;
   // Dentro de un viaje (/resort/... o /tour/...) se marca "Mis viajes"
   const enViaje = /^\/(viaje\/)?(resort|tour)\//.test(pathname);
+  const verReservas = puede('reservas_web');
+  const pendientesWeb = usePendientesWeb(verReservas);
+  const verSitio = puede('sitio_web');
+  const pendientesResenas = usePendientesResenas(verSitio);
 
   return (
     <div className="h-full flex flex-col px-4 py-5" style={{ background: 'var(--lateral)' }}>
@@ -140,6 +172,16 @@ const Lateral = ({ onNuevoViaje, onNavegar }) => {
         {puede('actividad') && <ItemMenu to="/actividad" icono={Clock} label="Actividad" onNavegar={onNavegar} />}
         {esAdmin && <ItemMenu to="/usuarios" icono={Users} label="Usuarios" onNavegar={onNavegar} />}
       </nav>
+
+      {(verReservas || verSitio) && (
+        <>
+          <p className="mt-6 mb-2 px-3 text-[11px] font-semibold tracking-wider text-white/40">PÁGINA WEB</p>
+          <nav className="space-y-1">
+            {verReservas && <ItemMenu to="/reservas-web" icono={Inbox} label="Reservas web" contador={pendientesWeb} alerta onNavegar={onNavegar} />}
+            {verSitio && <ItemMenu to="/resenas" icono={Star} label="Reseñas" contador={pendientesResenas} onNavegar={onNavegar} />}
+          </nav>
+        </>
+      )}
 
       {puede('crear_viajes') && (
         <button type="button" onClick={onNuevoViaje}
@@ -217,6 +259,7 @@ const AppLayout = () => {
       <ModalAgregarViaje open={nuevoViaje} onClose={() => setNuevoViaje(false)} onCreate={alCrear} />
       <AvisosExito />
       <DialogoConfirmacion />
+      <AvisoReservaNueva />
     </div>
   );
 };

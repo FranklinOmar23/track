@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
-import { ChevronRight, Share2, Pencil, Lock, Eye, BedDouble, Landmark, CircleAlert } from 'lucide-react';
+import { ChevronRight, Share2, Pencil, Lock, Eye, BedDouble, Landmark, CircleAlert, Globe, Star } from 'lucide-react';
 import { useHabitacionesContext } from '../../Context/HabitacionesContext';
 import { useAuthContext } from '../../Context/AuthContext';
 import { rutaViaje } from '../../utils/rutas';
@@ -14,6 +14,8 @@ import ModalAgregarHabitacion from '../Modals/ModalAgregarHabitacion';
 import ModalDesgloseGeneral from '../Modals/ModalDesgloseGeneral';
 import ModalCompartir from '../Modals/ModalCompartir';
 import ModalEditarViaje from '../Modals/ModalEditarViaje';
+import PaginaWebViaje from '../paginaWeb/PaginaWebViaje';
+import ResenasViaje from '../resenas/ResenasViaje';
 import Portal from '../common/Portal';
 import CuentaViaje from '../cuenta/CuentaViaje';
 import PenalidadesViaje from '../penalidades/PenalidadesViaje';
@@ -31,7 +33,7 @@ const ViajeView = () => {
   const [loading, setLoading] = useState(true);
   // Pestaña en la URL (?vista=cuenta) para que se conserve al recargar o compartir el enlace
   const [params, setParams] = useSearchParams();
-  const vista = ['cuenta', 'penalidades'].includes(params.get('vista')) ? params.get('vista') : 'habitaciones';
+  const vista = ['cuenta', 'penalidades', 'web', 'resenas'].includes(params.get('vista')) ? params.get('vista') : 'habitaciones';
   const cambiarVista = (v) => setParams(v === 'habitaciones' ? {} : { vista: v }, { replace: true });
   const [viajeCargado, setViajeCargado] = useState(null);
 
@@ -136,6 +138,8 @@ const ViajeView = () => {
           { id: 'habitaciones', label: 'Habitaciones', icono: BedDouble },
           { id: 'cuenta', label: 'Cuenta y transferencias', icono: Landmark },
           { id: 'penalidades', label: 'Penalidades', icono: CircleAlert },
+          { id: 'web', label: 'Página web', icono: Globe },
+          ...(puede('sitio_web') ? [{ id: 'resenas', label: 'Reseñas', icono: Star }] : []),
         ].map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={vista === t.id} onClick={() => cambiarVista(t.id)}
             className={`relative inline-flex items-center gap-2 h-11 px-3 text-sm whitespace-nowrap shrink-0 transition-colors ${
@@ -147,7 +151,11 @@ const ViajeView = () => {
         ))}
       </div>
 
-      {vista === 'cuenta' ? (
+      {vista === 'resenas' && puede('sitio_web') ? (
+        <ResenasViaje key={viaje.id} viaje={viaje} />
+      ) : vista === 'web' ? (
+        <PaginaWebViaje key={viaje.id} viaje={viaje} />
+      ) : vista === 'cuenta' ? (
         <CuentaViaje key={viaje.id} viaje={viaje} />
       ) : vista === 'penalidades' ? (
         <PenalidadesViaje key={viaje.id} viaje={viaje} />

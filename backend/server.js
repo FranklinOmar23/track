@@ -23,12 +23,24 @@ import movimientosRoutes from './routes/movimientos.js';
 import viajesRoutes from './routes/viajes.js';
 import viajesPublicoRoutes from './routes/viajesPublico.js';
 import statsRoutes from './routes/stats.js'; // 👈 NUEVA
+import publicReservasRoutes from './routes/publicReservas.js';
+import reservasWebRoutes from './routes/reservasWeb.js';
+import viajesPaginaRoutes from './routes/viajesPagina.js';
+import publicViajesRoutes from './routes/publicViajes.js';
+import publicArchivosRoutes from './routes/publicArchivos.js';
+import resenasRoutes, { resenasViajeRouter } from './routes/resenas.js';
+import publicResenasRoutes from './routes/publicResenas.js';
+import { programarExpiracionReservas } from './utils/reservasWeb.js';
+import { montarSwagger } from './utils/swagger.js';
 
 dotenv.config();
 
 const allowedOrigins = [
   'https://pagos.sadojtours.com',
   'https://www.pagos.sadojtours.com',
+  // La página pública usa /api/public/*
+  'https://sadojtours.com',
+  'https://www.sadojtours.com',
   ...(process.env.CORS_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean),
 ];
 // En desarrollo se permite el frontend local (Vite en cualquier puerto)
@@ -58,6 +70,11 @@ app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
 // Comprobantes (fotos/PDF en base64): límite mayor solo en esa ruta; el resto conserva el límite normal
 app.use('/api/comprobantes', express.json({ limit: '8mb' }));
+// Comprobante que sube el cliente desde la página: hasta 10 MB (≈13.4 MB en base64)
+app.use(/^\/api\/public\/reservas\/[^/]+\/comprobante$/, express.json({ limit: '14mb' }));
+// Fotos de la ficha web del viaje y de las reseñas: hasta 10 MB
+app.use(/^\/api\/public\/resenas\/invitacion\/[^/]+$/, express.json({ limit: '14mb' }));
+app.use(/^\/api\/viajes\/\d+\/pagina\/fotos$/, express.json({ limit: '14mb' }));
 app.use(express.json());
 // También aceptar bodies form-urlencoded para compatibilidad con proxies
 // que puedan transformar la petición (Hostinger, formularios, etc.).
@@ -169,6 +186,7 @@ app.get('/', (req, res) => {
       <p>Tu servidor ya está respondiendo y listo para recibir solicitudes con un diseño más agradable.</p>
       <div class="links">
         <a href="/api/health">Ver estado de la API</a>
+        <a href="/api/docs">Documentación (Swagger)</a>
       </div>
     </main>
   </body>
@@ -177,10 +195,16 @@ app.get('/', (req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/viajes/publico', viajesPublicoRoutes); // vista pública, sin login
+app.use('/api/public/reservas', publicReservasRoutes); // reservas desde sadojtours.com, sin login
+app.use('/api/public/viajes', publicViajesRoutes); // viajes publicados y su ficha, sin login
+app.use('/api/public/archivos', publicArchivosRoutes); // fotos del sitio, sin login
+app.use('/api/public/resenas', publicResenasRoutes); // reseñas aprobadas y enlaces de reseña, sin login
 
 app.use('/api/habitaciones', requireAuth, habitacionesRoutes);
 app.use('/api/personas', requireAuth, personasRoutes);
 app.use('/api/movimientos', requireAuth, movimientosRoutes);
+app.use('/api/viajes', requireAuth, viajesPaginaRoutes); // /:id/pagina (ficha en la página web)
+app.use('/api/viajes', requireAuth, resenasViajeRouter); // /:id/resenas (pedir reseñas)
 app.use('/api/viajes', requireAuth, viajesRoutes);
 app.use('/api/stats', requireAuth, statsRoutes); // 👈 NUEVA
 app.use('/api/logs', requireAuth, requierePermiso('actividad'), logsRoutes);
@@ -190,6 +214,11 @@ app.use('/api/penalidades', requireAuth, penalidadesRoutes);
 app.use('/api/cambios', requireAuth, cambiosRoutes);
 app.use('/api/comprobantes', requireAuth, comprobantesRoutes);
 app.use('/api/clientes', requireAuth, clientesRoutes);
+app.use('/api/reservas-web', requireAuth, requierePermiso('reservas_web'), reservasWebRoutes);
+app.use('/api/resenas', requireAuth, requierePermiso('sitio_web'), resenasRoutes);
+
+// Swagger: /api/docs (UI) y /api/docs.json (spec). Va después de todas las rutas porque las lee de app.
+montarSwagger(app);
 
 app.use((err, req, res, next) => {
   res.locals.errorRegistrado = true;
@@ -227,6 +256,7 @@ initDb()
     registrarLog('sistema', 'info', 'server', null, 'Backend iniciado correctamente').catch(() => {});
     programarLimpiezaLogs();
     programarLimpiezaCambios();
+    programarExpiracionReservas();
     console.log('Base de datos lista');
     app.listen(port, () => {
       console.log(`Backend listo en http://localhost:${port}`);

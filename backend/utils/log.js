@@ -25,6 +25,18 @@ export const registrarLog = async (usuario, accion, entidad, entidadId, descripc
   }
 };
 
+/**
+ * Igual que registrarLog, pero con la conexión de una transacción: el registro (y su "deshacer")
+ * se guarda o se descarta junto con la acción. Devuelve el id del registro. Si falla, falla la acción.
+ */
+export const registrarLogEn = async (conn, usuario, accion, entidad, entidadId, descripcion, deshacer = null) => {
+  const [r] = await conn.query(
+    'INSERT INTO logs_actividad (usuario, accion, entidad, entidad_id, descripcion, deshacer) VALUES (?, ?, ?, ?, ?, ?)',
+    [usuario || null, accion, entidad, entidadId ?? null, String(descripcion || '').slice(0, MAX_DESCRIPCION),
+      deshacer ? JSON.stringify(deshacer) : null]);
+  return r.insertId;
+};
+
 export const registrarError = async (error, context = {}) => {
   try {
     const descripcionBase = context.descripcion || 'Error inesperado del backend';

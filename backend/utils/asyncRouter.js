@@ -3,7 +3,7 @@ import { Router } from 'express';
 // Express 4 no captura rechazos de handlers async; esto los envía a next(err).
 const wrap = (handler) =>
   typeof handler === 'function' && handler.length < 4
-    ? (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next)
+    ? Object.assign((req, res, next) => Promise.resolve(handler(req, res, next)).catch(next), { original: handler })
     : handler;
 
 export const asyncRouter = () => {

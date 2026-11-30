@@ -30,3 +30,45 @@ export const useAlCambiarRemoto = (fn) => {
     return () => { oyentes.delete(oyente); };
   }, []);
 };
+
+// Reservas nuevas desde la página: <AvisoReservaNueva /> las muestra y el menú refresca su contador.
+const oyentesReservas = new Set();
+
+export const emitirReservasNuevas = (reservas) => oyentesReservas.forEach((fn) => fn(reservas));
+
+export const escucharReservasNuevas = (fn) => {
+  oyentesReservas.add(fn);
+  return () => oyentesReservas.delete(fn);
+};
+
+// Cambios en reservas web (de otra persona, de la página, de la tarea que las vence o de esta misma pestaña):
+// solo la bandeja y el contador del menú los escuchan, el resto de pantallas no recarga.
+const oyentesCambioReservas = new Set();
+
+export const avisarCambioReservas = () => oyentesCambioReservas.forEach((fn) => fn());
+
+/** Ejecuta `fn` cada vez que cambian las reservas web. */
+export const useAlCambiarReservas = (fn) => {
+  const ref = useRef(fn);
+  useEffect(() => { ref.current = fn; });
+  useEffect(() => {
+    const oyente = () => ref.current?.();
+    oyentesCambioReservas.add(oyente);
+    return () => { oyentesCambioReservas.delete(oyente); };
+  }, []);
+};
+
+// Reseñas (llega una nueva desde la página u otra persona modera): la vista de Reseñas y su contador del menú.
+const oyentesCambioResenas = new Set();
+
+export const avisarCambioResenas = () => oyentesCambioResenas.forEach((fn) => fn());
+
+export const useAlCambiarResenas = (fn) => {
+  const ref = useRef(fn);
+  useEffect(() => { ref.current = fn; });
+  useEffect(() => {
+    const oyente = () => ref.current?.();
+    oyentesCambioResenas.add(oyente);
+    return () => { oyentesCambioResenas.delete(oyente); };
+  }, []);
+};

@@ -1,6 +1,18 @@
 import bcrypt from 'bcryptjs';
+import { readFile } from 'node:fs/promises';
 import pool from './db.js';
 import { PERMISOS_TODOS } from './utils/permisos.js';
+
+/**
+ * Ejecuta un archivo de migrations/ sentencia por sentencia. Las migraciones nuevas se escriben
+ * idempotentes (IF NOT EXISTS / INSERT IGNORE) para poder correrlas en cada arranque.
+ * Solo admite comentarios `--` y sentencias separadas por `;` (sin procedimientos ni triggers).
+ */
+const aplicarMigracion = async (archivo) => {
+  const sql = await readFile(new URL(`./migrations/${archivo}`, import.meta.url), 'utf8');
+  const sentencias = sql.replace(/--.*$/gm, '').split(';').map((s) => s.trim()).filter(Boolean);
+  for (const sentencia of sentencias) await pool.query(sentencia);
+};
 
 // Usuarios semilla desde SEED_USERS (JSON). Solo se insertan si no existen.
 const leerUsuariosIniciales = () => {
@@ -280,6 +292,27 @@ export const initDb = async () => {
     `);
   } catch (error) {
     console.error('No se pudo preparar la tabla de cambios:', error.message);
+  }
+
+  // Reservas web + publicación, cupo y tarifas por viaje (ver migrations/013)
+  try {
+    await aplicarMigracion('013_reservas_web.sql');
+  } catch (error) {
+    console.error('No se pudieron preparar las reservas web:', error.message);
+  }
+
+  // Ficha del viaje en la página web: fotos y campos nuevos de sitio_trip_content (ver migrations/014)
+  try {
+    await aplicarMigracion('014_pagina_web.sql');
+  } catch (error) {
+    console.error('No se pudo preparar la página web de los viajes:', error.message);
+  }
+
+  // Reseñas verificadas + migración de sitio_reviews (ver migrations/015)
+  try {
+    await aplicarMigracion('015_resenas.sql');
+  } catch (error) {
+    console.error('No se pudieron preparar las reseñas:', error.message);
   }
 
   for (const usuario of leerUsuariosIniciales()) {
