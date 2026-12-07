@@ -1,0 +1,66 @@
+{
+  "resenas": [
+    {
+      "id": 97,
+      "viaje_id": null,
+      "viaje_nombre": "Prueba · Hotel riu bambu",
+      "invitacion_id": null,
+      "nombre": "mmg",
+      "iniciales": "M",
+      "calificacion": 5,
+      "texto": "asdfasdasd",
+      "foto_archivo_id": null,
+      "estado": "aprobada",
+      "destacada": 0,
+      "verificada": 0,
+      "moderada_por": "migracion",
+      "moderada_at": null,
+      "origen": "migrada",
+      "origen_id": "b975e94b-5492-4614-99db-bbf4b472700b",
+      "ip": null,
+      "created_at": "2026-08-19T17:59:11.000Z"
+    },
+    {
+      "id": 98,
+      "viaje_id": null,
+      "viaje_nombre": "Prueba",
+      "invitacion_id": null,
+      "nombre": "Omar",
+      "iniciales": "O",
+      "calificacion": 5,
+      "texto": "Prueba",
+      "foto_archivo_id": null,
+      "estado": "aprobada",
+      "destacada": 0,
+      "verificada": 0,
+      "moderada_por": "migracion",
+      "moderada_at": null,
+      "origen": "migrada",
+      "origen_id": "fc7db8a8-109e-45e7-84eb-39a4db74c5e3",
+      "ip": null,
+      "created_at": "2026-08-19T15:09:00.000Z"
+    }
+  ],
+  "sitio_reviews": [
+    {
+      "id": "b975e94b-5492-4614-99db-bbf4b472700b",
+      "nombre": "mmg",
+      "iniciales": "M",
+      "viaje": "Prueba · Hotel riu bambu",
+      "calificacion": 5,
+      "texto": "asdfasdasd",
+      "estado": "aprobado",
+      "creado_en": "2026-08-19T17:59:11.000Z"
+    },
+    {
+      "id": "fc7db8a8-109e-45e7-84eb-39a4db74c5e3",
+      "nombre": "Omar",
+      "iniciales": "O",
+      "viaje": "Prueba",
+      "calificacion": 5,
+      "texto": "Prueba",
+      "estado": "aprobado",
+      "creado_en": "2026-08-19T15:09:00.000Z"
+    }
+  ]
+}

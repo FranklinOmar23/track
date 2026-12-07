@@ -5,7 +5,11 @@
 //   GET  /api/public/sitio/paginas/:slug   → { slug, titulo, contenido (Markdown), updatedAt }
 //   GET  /api/public/galeria               → álbumes publicados (paginado; filtros id, nombre, fecha, viajeId)
 //   GET  /api/public/galeria/:id
-//   GET  /api/public/vuelos/rutas          → rutas activas con precio "desde" (paginado; filtros id, origen, destino)
+//   GET  /api/public/destinos              → lugares publicados (paginado; filtros id, slug, nombre, tipo, provincia, destacado)
+//   GET  /api/public/destinos/:slug        → ficha del lugar (fotos, qué hacer, palabras para enlazar viajes)
+//   GET  /api/public/proximos              → próximos viajes sin fecha (paginado; filtros id, slug, nombre, tipo, anio)
+//   POST /api/public/proximos/:id/interes  → { nombre?, correo, telefono, captcha, website } "Me interesa"
+//   GET  /api/public/vuelos/rutas         → rutas activas con precio "desde" (paginado; filtros id, origen, destino)
 //   POST /api/public/vuelos/cotizacion     → { tipoViaje: ida | ida_vuelta | multidestino, origen, destino, fechaSalida,
 //                                             fechaRegreso?, adultos, ninos, clase: economica | premium | ejecutiva | primera,
 //                                             nombre, whatsapp, correo?, nota?, captcha, website (campo trampa) }
@@ -17,6 +21,8 @@ import {
   sitioPublico, listarFaq, listarPaginas, paginaPublica, listarGaleria, albumPublico, listarRutas,
   crearCotizacion, crearMensaje,
 } from '../utils/sitio.js';
+import { listarDestinos, destinoPublico } from '../utils/destinos.js';
+import { listarProximos, registrarInteres } from '../utils/proximos.js';
 
 const router = asyncRouter();
 
@@ -31,7 +37,10 @@ router.get('/sitio/paginas', cache(60), manejar(async (req, res) => res.json(awa
 router.get('/sitio/paginas/:slug', cache(60), manejar(async (req, res) => res.json(await paginaPublica(req.params.slug))));
 router.get('/galeria', cache(60), manejar(async (req, res) => res.json(await listarGaleria(req.query, { publico: true }))));
 router.get('/galeria/:id', cache(60), manejar(async (req, res) => res.json(await albumPublico(req.params.id))));
-router.get('/vuelos/rutas', cache(60), manejar(async (req, res) => res.json(await listarRutas(req.query, { publico: true }))));
+router.get('/destinos', cache(60), manejar(async (req, res) => res.json(await listarDestinos(req.query, { publico: true }))));
+router.get('/destinos/:slug', cache(60), manejar(async (req, res) => res.json(await destinoPublico(req.params.slug))));
+router.get('/proximos', cache(60), manejar(async (req, res) => res.json(await listarProximos(req.query, { publico: true }))));
+router.get('/vuelos/rutas',cache(60), manejar(async (req, res) => res.json(await listarRutas(req.query, { publico: true }))));
 
 /** Formularios: campo trampa + captcha antes de guardar. */
 const formulario = (crear) => manejar(async (req, res) => {
@@ -44,5 +53,9 @@ const formulario = (crear) => manejar(async (req, res) => {
 
 router.post('/vuelos/cotizacion', formulario(crearCotizacion));
 router.post('/contacto', formulario(crearMensaje));
+router.post('/proximos/:id/interes', manejar(async (req, res) => {
+  const crear = (body, opciones) => registrarInteres(req.params.id, body, opciones);
+  return formulario(crear)(req, res);
+}));
 
 export default router;

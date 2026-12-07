@@ -78,6 +78,7 @@ const RUTAS = {
   ],
 };
 
+// Los lugares turísticos tienen su propia pantalla (/lugares, components/lugares)
 const PESTANAS = [
   { id: 'general', label: 'Datos generales', icono: Building2, render: () => <SeccionGeneral /> },
   { id: 'nosotros', label: 'Nosotros', icono: Info, render: () => <SeccionNosotros /> },

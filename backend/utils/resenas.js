@@ -10,6 +10,7 @@ import { anotarCambio, enTransaccion } from './reservasWeb.js';
 import { puedeVerViaje, MENSAJES } from './permisos.js';
 import { normalizarFecha } from './pago.js';
 import { TIPOS_FOTO, MAX_FOTO } from './paginaWeb.js';
+import { optimizarFoto } from './foto.js';
 
 export class ErrorResena extends Error {
   constructor(status, mensaje) {
@@ -26,9 +27,9 @@ const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'; //
 export const generarTokenResena = () =>
   Array.from({ length: LARGO_TOKEN }, () => ALFABETO[crypto.randomInt(ALFABETO.length)]).join('');
 
-/** Enlace que recibe el pasajero. Plantilla en SITIO_URL_RESENA con {token}. */
+/** Enlace que recibe el pasajero. Plantilla en SITIO_URL_RESENA con {token}; si no, SITIO_URL + /r/{token}. */
 export const urlInvitacion = (token) =>
-  (process.env.SITIO_URL_RESENA || 'https://sadojtours.com/r/{token}').replace('{token}', token);
+  (process.env.SITIO_URL_RESENA || `${(process.env.SITIO_URL || 'https://sadojtours.com').replace(/\/+$/, '')}/r/{token}`).replace('{token}', token);
 
 /** "Wendy Urena" → { corto: 'Wendy U.', iniciales: 'WU' } (en la página no se muestra el apellido completo). */
 export const nombrePublico = (nombre) => {
@@ -49,7 +50,8 @@ const urlFoto = (base, archivoId) => (archivoId ? `${base}/api/public/archivos/$
 // Adultos con nombre: ni marcados como niño ni con "(N años)" en el nombre (misma regla que el resto del sistema)
 const SQL_ADULTOS = `
   SELECT p.id AS persona_id, p.nombre, h.numero AS habitacion,
-         NULLIF(COALESCE(NULLIF(c.whatsapp, ''), c.telefono), '') AS telefono
+         NULLIF(COALESCE(NULLIF(c.whatsapp, ''), c.telefono), '') AS telefono,
+         NULLIF(TRIM(c.correo), '') AS correo
   FROM personas p
   JOIN habitaciones h ON h.id = p.habitacion_id
   LEFT JOIN clientes c ON c.id = p.cliente_id
@@ -107,6 +109,33 @@ export const generarInvitaciones = async (viajeId, { usuario, auth }) => enTrans
   return { creadas, renovadas };
 });
 
+// ── Enlace de grupo: uno por viaje, para pegarlo en el grupo de WhatsApp ──
+// Cualquiera del grupo lo abre, escribe su nombre y deja su opinión (queda pendiente de aprobar, sin "verificado").
+// El token vive en `configuracion` (clave resenas_grupo_<viajeId>) y es más largo que los personales para distinguirlos.
+const LARGO_TOKEN_GRUPO = 12;
+const claveGrupo = (viajeId) => `resenas_grupo_${Number(viajeId)}`;
+const MAX_RESENAS_GRUPO_POR_IP = 3; // por viaje y por hora: una familia desde el mismo wifi puede dejar varias
+
+/** Devuelve (y si hace falta crea) el token del enlace de grupo del viaje. */
+export const enlaceGrupo = async (conn, viajeId) => {
+  const [rows] = await conn.query('SELECT valor FROM configuracion WHERE clave = ?', [claveGrupo(viajeId)]);
+  if (rows[0]?.valor) return rows[0].valor;
+  const token = Array.from({ length: LARGO_TOKEN_GRUPO }, () => ALFABETO[crypto.randomInt(ALFABETO.length)]).join('');
+  await conn.query('INSERT IGNORE INTO configuracion (clave, valor) VALUES (?, ?)', [claveGrupo(viajeId), token]);
+  const [otra] = await conn.query('SELECT valor FROM configuracion WHERE clave = ?', [claveGrupo(viajeId)]);
+  return otra[0].valor; // si dos lo crearon a la vez, gana el primero
+};
+
+const buscarGrupo = async (conn, token) => {
+  const t = String(token || '');
+  if (t.length !== LARGO_TOKEN_GRUPO) return null;
+  const [rows] = await conn.query(`
+    SELECT v.id AS viaje_id, v.nombre AS viaje_nombre, v.fecha_inicio, v.fecha_fin, COALESCE(v.estado, 'activo') AS estado
+    FROM configuracion c JOIN viajes v ON c.clave = CONCAT('resenas_grupo_', v.id)
+    WHERE c.clave LIKE 'resenas\\_grupo\\_%' AND c.valor = ?`, [t]);
+  return rows[0] || null;
+};
+
 /** Pestaña "Reseñas" del viaje: pasajeros adultos con su enlace, estado y reseña. */
 export const estadoResenasViaje = async (viajeId, auth) => {
   const viaje = await viajeAccesible(pool, viajeId, auth);
@@ -119,6 +148,8 @@ export const estadoResenasViaje = async (viajeId, auth) => {
 
   // Pasajeros actuales + invitaciones de personas que ya no están (se borraron después de invitarlas)
   const filas = adultos.map((a) => ({ ...a, inv: porPersona.get(a.persona_id) || null }));
+  const grupo = viaje.estado === 'cerrado' ? urlInvitacion(await enlaceGrupo(pool, viajeId)) : null;
+  const [[deGrupo]] = await pool.query("SELECT COUNT(*) AS n FROM resenas WHERE viaje_id = ? AND origen = 'grupo'", [viajeId]);
   const actuales = new Set(adultos.map((a) => a.persona_id));
   for (const i of invitaciones) {
     if (!actuales.has(i.persona_id)) filas.push({ persona_id: i.persona_id, nombre: i.nombre, habitacion: i.habitacion, telefono: i.telefono, inv: i });
@@ -130,6 +161,7 @@ export const estadoResenasViaje = async (viajeId, auth) => {
       personaId: f.persona_id,
       nombre: f.nombre,
       telefono: i?.telefono || f.telefono || '',
+      correo: f.correo || '',
       habitacion: f.habitacion,
       invitacion: i ? {
         id: i.id,
@@ -151,10 +183,12 @@ export const estadoResenasViaje = async (viajeId, auth) => {
   return {
     viaje: { id: viaje.id, nombre: viaje.nombre, cerrado: viaje.estado === 'cerrado' },
     diasVigencia: DIAS_VIGENCIA,
+    grupo: grupo ? { url: grupo, resenas: Number(deGrupo.n) } : null,
     resumen: {
       pasajeros: adultos.length,
       invitados: pasajeros.filter((p) => p.invitacion?.enviadaAt || p.invitacion?.usadaAt).length,
-      respondieron: pasajeros.filter((p) => p.resena).length,
+      respondieron: pasajeros.filter((p) => p.resena).length + Number(deGrupo.n),
+      porCorreo: pasajeros.filter((p) => p.correo && p.invitacion && !p.invitacion.usadaAt && !p.invitacion.vencida).length,
       promedio,
     },
     pasajeros,
@@ -190,12 +224,48 @@ const buscarInvitacion = async (conn, token, { bloquear = false } = {}) => {
 
 const estadoInvitacion = (i) => (i.usada_at ? 'usada' : Number(i.vencida) ? 'vencida' : 'disponible');
 
+// Fotos para la página de la reseña: ficha web del viaje, álbumes de la galería y fotos de reseñas aprobadas.
+// Solo las que sirve el sistema (/api/public/archivos/N): las viejas de /uploads ya no existen.
+const MAX_FOTOS_RESENA = 8;
+const aUrlArchivo = (v) => {
+  const u = typeof v === 'string' ? v : v?.url;
+  const m = String(u || '').match(/\/api\/public\/archivos\/(\d+)/);
+  return m ? `/api/public/archivos/${m[1]}` : null;
+};
+const jsonLista = (v) => { try { const x = typeof v === 'string' ? JSON.parse(v) : v; return Array.isArray(x) ? x : []; } catch { return []; } };
+
+const fotosDelViaje = async (viajeId) => {
+  const [[ficha]] = await pool.query('SELECT destino, fotos, galeria FROM sitio_trip_content WHERE id_sistema = ?', [String(viajeId)]);
+  const [albumes] = await pool.query('SELECT fotos FROM sitio_gallery_albums WHERE viaje_id = ? AND publicado = 1 ORDER BY fecha DESC', [viajeId]).catch(() => [[]]);
+  const [deResenas] = await pool.query(
+    "SELECT foto_archivo_id FROM resenas WHERE viaje_id = ? AND estado = 'aprobada' AND foto_archivo_id IS NOT NULL ORDER BY destacada DESC, id DESC", [viajeId]);
+  const urls = [
+    ...jsonLista(ficha?.fotos), ...jsonLista(ficha?.galeria),
+    ...albumes.flatMap((a) => jsonLista(a.fotos)),
+    ...deResenas.map((r) => `/api/public/archivos/${r.foto_archivo_id}`),
+  ].map(aUrlArchivo).filter(Boolean);
+  const destino = ficha?.destino && ficha.destino !== 'TODO' ? ficha.destino : null;
+  return { fotos: [...new Set(urls)].slice(0, MAX_FOTOS_RESENA), destino };
+};
+
 /** GET /api/public/resenas/invitacion/:token */
 export const consultarInvitacion = async (token) => {
+  const g = await buscarGrupo(pool, token);
+  if (g) {
+    const { fotos, destino } = await fotosDelViaje(g.viaje_id);
+    return {
+      tipo: 'grupo', nombre: null,
+      viaje: { nombre: g.viaje_nombre, fechaInicio: g.fecha_inicio, fechaFin: g.fecha_fin, destino },
+      fotos,
+      estado: 'disponible',
+    };
+  }
   const i = await buscarInvitacion(pool, token);
+  const { fotos, destino } = await fotosDelViaje(i.viaje_id);
   return {
     nombre: nombrePublico(i.nombre).corto.split(' ')[0],
-    viaje: { nombre: i.viaje_nombre, fechaInicio: i.fecha_inicio, fechaFin: i.fecha_fin },
+    viaje: { nombre: i.viaje_nombre, fechaInicio: i.fecha_inicio, fechaFin: i.fecha_fin, destino },
+    fotos,
     estado: estadoInvitacion(i),
   };
 };
@@ -213,10 +283,41 @@ export const enviarResena = async (token, body = {}, { ip = null } = {}) => {
     const buffer = Buffer.from(String(body.foto.datos).replace(/^data:[^,]*,/, ''), 'base64');
     if (!buffer.length) throw new ErrorResena(400, 'La foto está vacía.');
     if (buffer.length > MAX_FOTO) throw new ErrorResena(413, 'La foto pesa más de 10 MB.');
-    foto = { nombre: String(body.foto.nombre || 'foto').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 200), mime: body.foto.mime, buffer };
+    foto = await optimizarFoto({ nombre: String(body.foto.nombre || 'foto').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 195), mime: body.foto.mime, buffer });
   }
 
   return enTransaccion(async (conn) => {
+    // Enlace de grupo: cada quien escribe su nombre; límite por IP para que no lo llenen de reseñas
+    const g = await buscarGrupo(conn, token);
+    if (g) {
+      const nombre = String(body.nombre ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (nombre.length < 3) throw new ErrorResena(400, 'Escribe tu nombre.');
+      await conn.query('SELECT id FROM viajes WHERE id = ? FOR UPDATE', [g.viaje_id]);
+      if (ip) {
+        const [[{ n }]] = await conn.query(
+          "SELECT COUNT(*) AS n FROM resenas WHERE viaje_id = ? AND origen = 'grupo' AND ip = ? AND created_at > NOW() - INTERVAL 1 HOUR",
+          [g.viaje_id, String(ip).slice(0, 45)]);
+        if (Number(n) >= MAX_RESENAS_GRUPO_POR_IP) throw new ErrorResena(429, 'Ya recibimos varias opiniones desde aquí. Intenta más tarde.');
+      }
+      let fotoGrupo = null;
+      if (foto) {
+        const [f] = await conn.query(
+          "INSERT INTO sitio_archivos (nombre, mime, tamano, datos, uso, viaje_id, subido_por) VALUES (?, ?, ?, ?, 'resena', ?, 'web')",
+          [foto.nombre, foto.mime, foto.buffer.length, foto.buffer, g.viaje_id]);
+        fotoGrupo = f.insertId;
+      }
+      const { corto, iniciales } = nombrePublico(nombre);
+      const [r] = await conn.query(
+        `INSERT INTO resenas (viaje_id, viaje_nombre, invitacion_id, nombre, iniciales, calificacion, texto, foto_archivo_id,
+           estado, verificada, origen, ip)
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'pendiente', 0, 'grupo', ?)`,
+        [g.viaje_id, g.viaje_nombre, corto, iniciales, calificacion, texto, fotoGrupo, ip ? String(ip).slice(0, 45) : null]);
+      await anotarCambio(conn, 'web', `/api/resenas/nueva/${r.insertId}`);
+      await registrarLogEn(conn, 'web', 'crear', 'resena', r.insertId,
+        `${nombre} dejó una reseña de ${calificacion} estrella(s) para ${g.viaje_nombre} desde el enlace del grupo (pendiente de revisar)`);
+      return { id: r.insertId, estado: 'pendiente' };
+    }
+
     // Bloquear la invitación: el mismo enlace no puede usarse dos veces aunque lleguen dos envíos a la vez
     const i = await buscarInvitacion(conn, token, { bloquear: true });
     const estado = estadoInvitacion(i);

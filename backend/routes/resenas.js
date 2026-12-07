@@ -8,11 +8,16 @@
 // Y en el viaje (montado en /api/viajes):
 //   GET   /api/viajes/:id/resenas              → pasajeros adultos con enlace, estado y reseña + resumen
 //   POST  /api/viajes/:id/resenas/invitaciones → genera los enlaces que faltan (solo viajes cerrados)
+//   POST  /api/viajes/:id/resenas/correos      → { reenviar? } manda el enlace por correo a quien tenga correo en su ficha
+//   POST  /api/viajes/:id/resenas/invitaciones/:invId/correo → { correo? } manda el enlace de una persona
 import { asyncRouter } from '../utils/asyncRouter.js';
 import { tienePermiso, MENSAJES } from '../utils/permisos.js';
 import {
   ErrorResena, listarResenas, contadoresResenas, moderarResena, marcarInvitacion, estadoResenasViaje, generarInvitaciones,
 } from '../utils/resenas.js';
+import { enviarInvitacionesResena } from '../utils/correo/avisos.js';
+
+const CORREO_VALIDO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export const basePublica = (req) => (process.env.PUBLIC_API_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
 
@@ -58,4 +63,21 @@ resenasViajeRouter.get('/:id/resenas', conPermiso, manejar(async (req, res) => {
 resenasViajeRouter.post('/:id/resenas/invitaciones', conPermiso, manejar(async (req, res) => {
   const resultado = await generarInvitaciones(Number(req.params.id), { usuario: req.usuario, auth: req.auth });
   res.status(201).json({ ...resultado, ...(await estadoResenasViaje(Number(req.params.id), req.auth)) });
+}));
+
+resenasViajeRouter.post('/:id/resenas/correos', conPermiso, manejar(async (req, res) => {
+  const viajeId = Number(req.params.id);
+  await estadoResenasViaje(viajeId, req.auth); // valida que exista y que el usuario lo vea
+  const r = await enviarInvitacionesResena(viajeId, { reenviar: !!req.body?.reenviar });
+  res.json({ ...r, ...(await estadoResenasViaje(viajeId, req.auth)) });
+}));
+
+resenasViajeRouter.post('/:id/resenas/invitaciones/:invId/correo', conPermiso, manejar(async (req, res) => {
+  const viajeId = Number(req.params.id);
+  const correo = String(req.body?.correo || '').trim().toLowerCase().slice(0, 150) || null;
+  if (correo && !CORREO_VALIDO.test(correo)) return res.status(400).json({ error: 'Ese correo no es válido.' });
+  await estadoResenasViaje(viajeId, req.auth);
+  const r = await enviarInvitacionesResena(viajeId, { invitacionId: Number(req.params.invId), correo });
+  if (!r.enviados) return res.status(r.fallidos ? 502 : 400).json({ error: r.fallidos ? 'No se pudo enviar el correo. Intenta de nuevo.' : 'Esta persona no tiene correo o su enlace ya se usó o venció.' });
+  res.json({ ...r, ...(await estadoResenasViaje(viajeId, req.auth)) });
 }));

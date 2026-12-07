@@ -6,6 +6,11 @@
 //   CRUD     /api/sitio/paginas            → políticas, términos, privacidad… (Markdown)
 //   CRUD     /api/sitio/galeria            → álbumes de fotos (id = uuid)
 //   CRUD     /api/sitio/vuelos/rutas       → rutas de vuelo con precio de referencia
+//   CRUD     /api/sitio/destinos           → lugares para descubrir (tours y resorts), aunque no haya salida programada
+//   CRUD     /api/sitio/proximos           → próximos viajes sin fecha (sección "Próximos viajes")
+//   GET      /api/sitio/proximos/:id/interesados          → quienes pidieron aviso
+//   DELETE   /api/sitio/proximos/:id/interesados/:iid
+//   POST     /api/sitio/proximos/:id/avisar { todos? }    → correo "ya tiene fecha" a los que faltan
 // Cada CRUD: GET / (paginado con filtros por todas las propiedades + fechaDesde/fechaHasta), GET /:id, POST /, PUT /:id, DELETE /:id
 import { asyncRouter } from '../utils/asyncRouter.js';
 import { manejar } from '../utils/listado.js';
@@ -13,6 +18,8 @@ import {
   obtenerGeneral, guardarGeneral, obtenerNosotros, guardarNosotros, subirFoto,
   faq, listarFaq, paginas, listarPaginas, galeria, listarGaleria, rutas, listarRutas,
 } from '../utils/sitio.js';
+import { destinos, listarDestinos } from '../utils/destinos.js';
+import { proximos, listarProximos, listarInteresados, eliminarInteresado, avisarInteresados } from '../utils/proximos.js';
 
 const basePublica = (req) => (process.env.PUBLIC_API_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
 
@@ -42,5 +49,12 @@ montarCrud('/faq', faq, listarFaq);
 montarCrud('/paginas', paginas, listarPaginas);
 montarCrud('/galeria', galeria, listarGaleria, { idTexto: true });
 montarCrud('/vuelos/rutas', rutas, listarRutas);
+montarCrud('/destinos', destinos, listarDestinos);
+montarCrud('/proximos', proximos, listarProximos);
+router.get('/proximos/:id/interesados', manejar(async (req, res) => res.json({ data: await listarInteresados(req.params.id) })));
+router.delete('/proximos/:id/interesados/:iid', manejar(async (req, res) =>
+  res.json(await eliminarInteresado(req.params.id, req.params.iid, req.usuario))));
+router.post('/proximos/:id/avisar', manejar(async (req, res) =>
+  res.json(await avisarInteresados(req.params.id, req.usuario, { todos: !!req.body?.todos }))));
 
 export default router;

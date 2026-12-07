@@ -222,8 +222,9 @@ export const resumirCambios = (antes, despues) => {
   return cambios;
 };
 
-/** Enlace de la ficha en la página. Plantilla en SITIO_URL_VIAJE con {id} y {slug}. */
+/** Enlace de la ficha en la página. Plantilla en SITIO_URL_VIAJE con {id} y {slug}; si no, SITIO_URL + /viaje/{id}. */
+const baseSitio = () => (process.env.SITIO_URL || 'https://sadojtours.com').replace(/\/+$/, '');
 export const urlPublicaViaje = (viaje) =>
-  (process.env.SITIO_URL_VIAJE || 'https://sadojtours.com/viaje/{id}')
+  (process.env.SITIO_URL_VIAJE || `${baseSitio()}/viaje/{id}`)
     .replace('{id}', encodeURIComponent(viaje.id))
     .replace('{slug}', encodeURIComponent(viaje.slug || viaje.id));

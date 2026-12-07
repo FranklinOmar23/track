@@ -8,6 +8,7 @@ import pool from '../db.js';
 import { rechazarSinAcceso } from '../utils/permisos.js';
 import { viajeEditable } from '../utils/viajeCerrado.js';
 import { registrarLog, registrarLogEn } from '../utils/log.js';
+import { optimizarFoto } from '../utils/foto.js';
 import {
   fotoPagina, normalizarPagina, guardarPagina, resumirCambios, requisitosPublicar, urlPublicaViaje,
   TIPOS_FOTO, MAX_FOTO,
@@ -82,11 +83,12 @@ router.post('/:id/pagina/fotos', viajeEditable('crear_viajes'), async (req, res)
   const buffer = Buffer.from(String(datos || '').replace(/^data:[^,]*,/, ''), 'base64');
   if (!buffer.length) return res.status(400).json({ error: 'El archivo está vacío.' });
   if (buffer.length > MAX_FOTO) return res.status(413).json({ error: 'La foto pesa más de 10 MB.' });
-  const nombreLimpio = String(nombre || 'foto').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 200);
+  const f = await optimizarFoto({ buffer, mime, nombre: String(nombre || 'foto').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 195) });
+  const nombreLimpio = f.nombre;
 
   const [r] = await pool.query(
     "INSERT INTO sitio_archivos (nombre, mime, tamano, datos, uso, viaje_id, subido_por) VALUES (?, ?, ?, ?, 'viaje', ?, ?)",
-    [nombreLimpio, mime, buffer.length, buffer, viajeId, req.usuario]);
+    [nombreLimpio, f.mime, f.buffer.length, f.buffer, viajeId, req.usuario]);
   registrarLog(req.usuario, 'crear', 'foto_web', r.insertId,
     `${req.usuario} subió la foto ${nombreLimpio} para la página web del viaje #${viajeId}`).catch(() => {});
   res.status(201).json({ id: r.insertId, url: `${basePublica(req)}/api/public/archivos/${r.insertId}`, nombre: nombreLimpio });

@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutGrid, Briefcase, Archive, BarChart3, Clock, Users, Plus, Menu, X,
   ChevronDown, KeyRound, LogOut, ShieldCheck,
-  Contact, Inbox, Star, Send, Globe,
+  Contact, Inbox, Star, Send, Globe, MapPin, CalendarClock,
 } from 'lucide-react';
 import { useHabitacionesContext } from '../../Context/HabitacionesContext';
 import { useAuthContext } from '../../Context/AuthContext';
@@ -20,10 +20,7 @@ import { useAlCambiarReservas, useAlCambiarResenas, useAlCambiarSolicitudes } fr
 /** Logo de la marca: cuadro verde con la inicial + nombre. */
 export const Marca = ({ claro = true }) => (
   <div className="flex items-center gap-2.5">
-    <span className="h-9 w-9 rounded-lg flex items-center justify-center text-white font-bold text-[15px] shrink-0"
-      style={{ background: 'linear-gradient(160deg, #13887d, #0f766e)' }}>
-      S
-    </span>
+    <img src="/icono-512.png" alt="" className="h-9 w-9 rounded-lg shrink-0" />
     <span className="leading-tight">
       <span className={`block text-[15px] font-semibold ${claro ? 'text-white' : 'text-slate-900'}`}>Sadoj Tours</span>
       <span className={`block text-xs ${claro ? 'text-white/55' : 'text-slate-500'}`}>Control de pagos</span>
@@ -220,13 +217,15 @@ const Lateral = ({ onNuevoViaje, onNavegar }) => {
           titulo="PÁGINA WEB"
           clave="sadoj_menu_web"
           // Abierta a la fuerza si estás en una de sus pantallas; si no, como la dejó el usuario
-          forzarAbierta={['/reservas-web', '/solicitudes-web', '/resenas', '/sitio-web'].some((r) => pathname.startsWith(r))}
+          forzarAbierta={['/reservas-web', '/solicitudes-web', '/resenas', '/lugares', '/proximos', '/sitio-web'].some((r) => pathname.startsWith(r))}
           // Plegada: avisa cuánto espera respuesta (reservas + solicitudes + reseñas)
           pendientes={(verReservas ? pendientesWeb + pendientesSolicitudes : 0) + (verSitio ? pendientesResenas : 0)}
         >
           {verReservas && <ItemMenu to="/reservas-web" icono={Inbox} label="Reservas web" contador={pendientesWeb} alerta onNavegar={onNavegar} />}
           {verReservas && <ItemMenu to="/solicitudes-web" icono={Send} label="Solicitudes" contador={pendientesSolicitudes} alerta onNavegar={onNavegar} />}
           {verSitio && <ItemMenu to="/resenas" icono={Star} label="Reseñas" contador={pendientesResenas} onNavegar={onNavegar} />}
+          {verSitio && <ItemMenu to="/lugares" icono={MapPin} label="Lugares turísticos" onNavegar={onNavegar} />}
+          {verSitio && <ItemMenu to="/proximos" icono={CalendarClock} label="Próximos viajes" onNavegar={onNavegar} />}
           {verSitio && <ItemMenu to="/sitio-web" icono={Globe} label="Contenido del sitio" onNavegar={onNavegar} />}
         </SeccionPlegable>
       )}

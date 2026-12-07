@@ -94,6 +94,15 @@ export const OPERACIONES = {
     }
   },
 
+  // Autocompletar pagos del viaje: borra los pagos creados, si ninguno cambió después
+  'pagos.autocompletar': async (conn, d) => {
+    await viajeAbiertoPorViaje(conn, d.viajeId);
+    const [rows] = await conn.query('SELECT id, mes, anio FROM pagos WHERE id IN (?)', [d.pagoIds]);
+    if (rows.length !== d.pagoIds.length) throw new ErrorDeshacer('Alguno de esos pagos ya fue eliminado.');
+    if (rows.some((r) => r.mes !== d.mes || Number(r.anio) !== d.anio)) throw new ErrorDeshacer(CAMBIO_POSTERIOR);
+    await conn.query('DELETE FROM pagos WHERE id IN (?)', [d.pagoIds]);
+  },
+
   'pago.eliminar': async (conn, d) => {
     const persona = await personaActual(conn, d.pago.persona_id);
     if (!persona) throw new ErrorDeshacer('La persona de este pago ya no existe.');

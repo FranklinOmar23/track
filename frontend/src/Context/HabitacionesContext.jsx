@@ -327,6 +327,12 @@ export const HabitacionesProvider = ({ children }) => {
     if (state.selectedViajeId) await cargarHabitaciones(state.selectedViajeId);
   };
 
+  const autocompletarPagos = async () => {
+    const r = await api.autocompletarPagos(state.selectedViajeId);
+    await recargar();
+    return r;
+  };
+
   const registrarPago = async (personaId, pago) => {
     try {
       const creado = await api.registrarPago(personaId, pago);
@@ -450,6 +456,7 @@ export const HabitacionesProvider = ({ children }) => {
     recargarViajes: cargarViajes,
     marcarClientePersona,
     cargarHabitaciones,
+    autocompletarPagos,
     crearViaje: conAviso(crearViaje, 'Viaje creado'),
     editarViaje: conAviso(editarViaje, 'Viaje actualizado'),
     cambiarEstadoViaje: conAviso(cambiarEstadoViaje, (_id, estado) => (estado === 'cerrado' ? 'Viaje cerrado' : 'Viaje reabierto')),

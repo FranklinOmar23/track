@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, RotateCcw } from 'lucide-react';
+import { Plus, RotateCcw, Link2, Loader2 } from 'lucide-react';
 import { useHabitacionesContext } from '../../Context/HabitacionesContext';
 import { useAuthContext } from '../../Context/AuthContext';
 import { useStatsViajes } from '../../hooks/useStatsViajes';
@@ -9,7 +9,8 @@ import { situacionViaje, rangoLargo } from '../../utils/viajeFechas';
 import ModalAgregarViaje from '../Modals/ModalAgregarViaje';
 import { DashboardFull } from '../Dashboard/DashboardFull';
 import { ViajeCard } from './ViajeCard';
-import { avisarError } from '../../utils/avisos';
+import { avisarError, avisarExito } from '../../utils/avisos';
+import { generarInvitacionesResena } from '../../utils/api';
 import { EsqueletoMisViajes } from '../common/Esqueleto';
 import { confirmar } from '../../utils/confirmar';
 
@@ -90,6 +91,25 @@ const Historial = ({ onSelectViaje }) => {
   const { state, cambiarEstadoViaje } = useHabitacionesContext();
   const { puede } = useAuthContext();
   const cerrados = state.viajes.filter((v) => v.estado === 'cerrado');
+  const [generandoId, setGenerandoId] = useState(null);
+
+  // Genera (o reutiliza) los enlaces de opinión del viaje y copia el del grupo para pegarlo en WhatsApp
+  const handleEnlace = async (viaje) => {
+    setGenerandoId(viaje.id);
+    try {
+      const d = await generarInvitacionesResena(viaje.id);
+      const url = d.grupo?.url;
+      if (url) {
+        try { await navigator.clipboard.writeText(url); } catch { /* sin permiso de portapapeles */ }
+      }
+      const personales = d.creadas ? ` · ${d.creadas} enlace${d.creadas === 1 ? '' : 's'} personal${d.creadas === 1 ? '' : 'es'} nuevo${d.creadas === 1 ? '' : 's'}` : '';
+      avisarExito(url ? `Enlace del grupo copiado: pégalo en WhatsApp${personales}` : `Enlaces generados${personales}`);
+    } catch (error) {
+      avisarError(`No se pudo generar el enlace: ${error.message}`);
+    } finally {
+      setGenerandoId(null);
+    }
+  };
 
   const handleReabrir = async (viaje) => {
     const ok = await confirmar({
@@ -161,6 +181,13 @@ const Historial = ({ onSelectViaje }) => {
                       <td className="px-4 pr-5 sm:pr-6 py-3">
                         <div className="flex items-center justify-end gap-2">
                           <button type="button" onClick={() => onSelectViaje(v)} className="btn btn-borde btn-sm">Ver</button>
+                          {puede('sitio_web') && (
+                            <button type="button" onClick={() => handleEnlace(v)} disabled={generandoId === v.id}
+                              title="Genera los enlaces de opinión y copia el del grupo de WhatsApp"
+                              className="btn btn-borde btn-sm disabled:opacity-60">
+                              {generandoId === v.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Link2 className="h-3.5 w-3.5" />} Enlace de opiniones
+                            </button>
+                          )}
                           {puede('crear_viajes') && (
                             <button type="button" onClick={() => handleReabrir(v)} className="btn btn-borde btn-sm !text-teal-700">
                               <RotateCcw className="h-3.5 w-3.5" /> Reabrir

@@ -3,8 +3,12 @@ import pool from '../db.js';
 import { viajeEditable } from '../utils/viajeCerrado.js';
 import { requierePermiso, requiereAdmin, filtrarPorViaje, darAccesoAViajeNuevo } from '../utils/permisos.js';
 import crypto from 'crypto';
-import { registrarLog } from '../utils/log.js';
+import { registrarLog, registrarError } from '../utils/log.js';
+import { generarInvitaciones } from '../utils/resenas.js';
+import { enviarInvitacionesResena } from '../utils/correo/avisos.js';
+import { avisarProximosDelViaje } from '../utils/proximos.js';
 import { normalizarGanancia } from '../utils/ganancia.js';
+import { autocompletarPagos, ErrorAutocompletar } from '../utils/autocompletarPagos.js';
 
 const CAMPOS_VIAJE = 'SELECT nombre, fecha_inicio, fecha_fin, nota, tipo, divisa, edad_minima_pago, ganancia_tipo, ganancia_valor FROM viajes WHERE id = ?';
 const normalizarViaje = (r) => ({ ...r, ganancia_valor: Number(r.ganancia_valor) || 0 });
@@ -87,6 +91,9 @@ router.put('/:id', viajeEditable('editar'), async (req, res) => {
       { op: 'viaje.editar', viajeId, antes, despues });
   }
 
+  // Si este viaje estaba enlazado a un "próximo viaje" sin fecha y ahora la tiene, se avisa a los interesados
+  if (!antes.fecha_inicio && fechaInicio) avisarProximosDelViaje(viajeId, req.usuario);
+
   res.json({ id: viajeId, nombre, fechaInicio, fechaFin, nota, tipo, divisa, edadMinimaPago: Number(edadMinimaPago) || 0, gananciaTipo, gananciaValor });
 });
 
@@ -112,6 +119,15 @@ router.patch('/:id/estado', viajeEditable('crear_viajes', { permitirCerrado: tru
     registrarLog(req.usuario, 'editar', 'viaje', viajeId,
       `${req.usuario} ${estado === 'cerrado' ? 'cerró' : 'reabrió'} el viaje "${antesRows[0].nombre}"`,
       { op: 'viaje.estado', viajeId, antes: antesRows[0].estado, despues: estado, cerradoAtAntes: antesRows[0].cerrado_at });
+  }
+
+  // Al cerrar, cada pasajero adulto recibe su enlace para dejar la reseña (pestaña "Reseñas" del viaje).
+  // Si falla, el viaje queda cerrado igual y se pueden generar luego con "Generar enlaces faltantes".
+  if (estado === 'cerrado') {
+    await generarInvitaciones(viajeId, { usuario: req.usuario, auth: null }).catch((error) =>
+      registrarError(error, { descripcion: `No se pudieron generar los enlaces de reseña del viaje ${viajeId}` }).catch(() => {}));
+    // ...y a quien tenga correo en su ficha se le manda solo (sin esperar: puede tardar)
+    enviarInvitacionesResena(viajeId).catch(() => {});
   }
 
   res.json({ id: viajeId, estado, cerradoAt: cerradoAt?.toISOString() ?? null });
@@ -154,6 +170,16 @@ router.delete('/:id', viajeEditable('crear_viajes'), async (req, res) => {
     res.status(500).json({ error: error.message });
   } finally {
     connection.release();
+  }
+});
+
+// Solo admin: registra a cada persona lo que le falta por pagar (mes y fecha de hoy). Se puede deshacer.
+router.post('/:id/autocompletar-pagos', requiereAdmin, async (req, res) => {
+  try {
+    res.json(await autocompletarPagos(pool, Number(req.params.id), req.usuario));
+  } catch (error) {
+    if (error instanceof ErrorAutocompletar) return res.status(error.status).json({ error: error.message });
+    throw error;
   }
 });
 

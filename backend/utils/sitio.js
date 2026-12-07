@@ -9,6 +9,8 @@ import { anotarCambio, enTransaccion } from './reservasWeb.js';
 import { normalizarFecha } from './pago.js';
 import { tienePermiso } from './permisos.js';
 import { ErrorApi, listar } from './listado.js';
+import { optimizarFoto } from './foto.js';
+import { avisarContacto, avisarCotizacion } from './correo/avisos.js';
 
 // ── Utilidades ──
 
@@ -60,6 +62,9 @@ const lista = (v, max, campo) => {
 
 // ── Filas con "deshacer" ──
 // Solo estas tablas y columnas se pueden restaurar desde Actividad.
+// (validar: validadores compartidos con otros módulos de contenido, ej. utils/destinos.js)
+export const validar = { texto, textoLargo, nulo, bool, entero, leerJson, lista, urlImagen, correoOpcional, whatsappValido };
+
 export const TABLAS = {
   configuracion: { clave: 'clave', columnas: ['valor'] },
   sitio_about_content: {
@@ -72,6 +77,16 @@ export const TABLAS = {
     clave: 'id', columnas: ['nombre', 'fecha', 'publicado', 'fotos', 'descripcion', 'orden', 'viaje_id', 'actualizado_por'],
   },
   sitio_flight_routes: { clave: 'id', columnas: ['origen', 'destino', 'precio_usd', 'orden', 'activo', 'actualizado_por'] },
+  sitio_destinos: {
+    clave: 'id',
+    columnas: ['slug', 'nombre', 'tipo', 'provincia', 'resumen', 'descripcion', 'que_hacer', 'fotos', 'palabras', 'mejor_epoca',
+      'distancia', 'orden', 'destacado', 'publicado', 'actualizado_por'],
+  },
+  sitio_proximos: {
+    clave: 'id',
+    columnas: ['slug', 'nombre', 'tipo', 'destino', 'anio', 'cuando', 'resumen', 'descripcion', 'precio_estimado', 'fotos',
+      'viaje_id', 'fecha_inicio', 'fecha_fin', 'orden', 'publicado', 'actualizado_por'],
+  },
   sitio_flight_quotes: { clave: 'id', columnas: ['estado', 'precio_cotizado', 'divisa', 'nota_interna', 'atendida_por', 'estado_at'] },
   sitio_contact_messages: { clave: 'id', columnas: ['estado', 'nota_interna', 'atendida_por', 'estado_at'] },
 };
@@ -121,7 +136,7 @@ const registrar = async (conn, usuario, { accion, entidad, tabla, id, antes, des
  * spec = { tabla, entidad, nombre (para Actividad), uuid?, normalizar(body, antes) → { columna: valor },
  *          aDto(fila), etiqueta(fila) → texto corto }
  */
-const crud = (spec) => {
+export const crud = (spec) => {
   const t = TABLAS[spec.tabla];
   const leerCompleta = async (conn, id) => {
     const [rows] = await conn.query(`SELECT * FROM ${spec.tabla} WHERE ${t.clave} = ?`, [id]);
@@ -484,7 +499,7 @@ export const listarRutas = (query, { publico = false } = {}) => listar({
 
 export const TIPOS_FOTO = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_FOTO = 10 * 1024 * 1024;
-const USOS_FOTO = ['galeria', 'sitio'];
+const USOS_FOTO = ['galeria', 'sitio', 'destino'];
 
 export const subirFoto = async ({ nombre, mime, datos, uso } = {}, { usuario, base }) => {
   if (!TIPOS_FOTO.includes(mime)) throw new ErrorApi(400, 'Solo se aceptan fotos JPG, PNG o WEBP.');
@@ -492,10 +507,11 @@ export const subirFoto = async ({ nombre, mime, datos, uso } = {}, { usuario, ba
   const buffer = Buffer.from(String(datos || '').replace(/^data:[^,]*,/, ''), 'base64');
   if (!buffer.length) throw new ErrorApi(400, 'El archivo está vacío.');
   if (buffer.length > MAX_FOTO) throw new ErrorApi(413, 'La foto pesa más de 10 MB.');
-  const nombreLimpio = String(nombre || 'foto').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 200);
+  const f = await optimizarFoto({ buffer, mime, nombre: String(nombre || 'foto').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 195) });
+  const nombreLimpio = f.nombre;
   const [r] = await pool.query(
     'INSERT INTO sitio_archivos (nombre, mime, tamano, datos, uso, subido_por) VALUES (?, ?, ?, ?, ?, ?)',
-    [nombreLimpio, mime, buffer.length, buffer, usoFinal, usuario]);
+    [nombreLimpio, f.mime, f.buffer.length, f.buffer, usoFinal, usuario]);
   return { id: r.insertId, url: `${base}/api/public/archivos/${r.insertId}`, nombre: nombreLimpio };
 };
 
@@ -558,6 +574,9 @@ export const crearCotizacion = async (b = {}, { ip = null } = {}) => {
     await registrarLogEn(conn, 'web', 'crear', 'cotizacion_vuelo', null,
       `Nueva cotización de vuelo: ${nombre} · ${origen} → ${destino} · ${salida} · ${adultos + ninos} pasajero(s)`);
     return { id, estado: 'pendiente' };
+  }).then((res) => {
+    avisarCotizacion({ tipoViaje, origen, destino, fechaSalida: salida, fechaRegreso: regreso || null, adultos, ninos, clase, nombre, whatsapp, correo, nota });
+    return res;
   });
 };
 
@@ -582,7 +601,7 @@ export const crearMensaje = async (b = {}, { ip = null } = {}) => {
     await registrarLogEn(conn, 'web', 'crear', 'mensaje_contacto', null,
       `Nuevo mensaje de contacto de ${nombre}${motivo ? ` (${motivo})` : ''}`);
     return { id, estado: 'pendiente' };
-  });
+  }).then((res) => { avisarContacto({ nombre, whatsapp, correo, motivo, mensaje }); return res; });
 };
 
 const aCotizacion = (r) => ({

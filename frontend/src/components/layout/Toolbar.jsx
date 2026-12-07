@@ -1,5 +1,11 @@
+import { useState } from 'react';
 import { useHabitacionesContext } from '../../Context/HabitacionesContext';
-import { Search, Plus, PieChart, X } from 'lucide-react';
+import { useAuthContext } from '../../Context/AuthContext';
+import { useDivisa } from '../../hooks/useDivisa';
+import { calcularPendientesHabitacion } from '../../utils/calculos';
+import { confirmar } from '../../utils/confirmar';
+import { avisarExito, avisarError, avisarInfo } from '../../utils/avisos';
+import { Search, Plus, PieChart, X, WandSparkles } from 'lucide-react';
 
 const ESTADOS = [
   { valor: 'todos', label: 'Todas' },
@@ -10,9 +16,36 @@ const ESTADOS = [
 
 /** Barra de la tabla de habitaciones: búsqueda, filtro por estado, desglose y agregar habitación. */
 const Toolbar = ({ onOpenAgregar, onOpenDesglose }) => {
-  const { state, setFiltros, soloLectura } = useHabitacionesContext();
+  const { state, setFiltros, soloLectura, viajeCerrado, autocompletarPagos } = useHabitacionesContext();
+  const { esAdmin } = useAuthContext();
+  const { fmt } = useDivisa();
+  const [autocompletando, setAutocompletando] = useState(false);
   const { busqueda, estado } = state.filtros;
   const enRevision = state.habitaciones.filter((h) => h.enRevision).length;
+
+  // Solo admin: deja saldadas todas las habitaciones del viaje registrando lo que falta a cada persona
+  const autocompletar = async () => {
+    const faltan = state.habitaciones.flatMap((h) => calcularPendientesHabitacion(h)).filter((f) => f.pendiente > 0);
+    if (!faltan.length) { avisarInfo('Todas las habitaciones ya están pagadas.'); return; }
+    const total = faltan.reduce((s, f) => s + f.pendiente, 0);
+    const ok = await confirmar({
+      titulo: 'Autocompletar pagos',
+      mensaje: `Se registrarán ${faltan.length} pago(s) por ${fmt(total)}, uno por cada persona con saldo, con el mes y la fecha de hoy.`,
+      detalle: 'Todas las habitaciones quedarán como pagadas. Puedes deshacerlo desde el registro de actividad.',
+      textoConfirmar: 'Autocompletar',
+      tono: 'aviso',
+    });
+    if (!ok) return;
+    setAutocompletando(true);
+    try {
+      const r = await autocompletarPagos();
+      avisarExito(r.pagos ? `${r.pagos} pago(s) registrados por ${fmt(r.total)}` : 'No había saldos pendientes');
+    } catch (error) {
+      avisarError(error.message);
+    } finally {
+      setAutocompletando(false);
+    }
+  };
 
   return (
     <div className="flex flex-col xl:flex-row gap-3 p-4 sm:p-5 border-b border-slate-100">
@@ -55,6 +88,13 @@ const Toolbar = ({ onOpenAgregar, onOpenDesglose }) => {
           <button type="button" onClick={onOpenDesglose} className="btn btn-borde h-10 flex-1 sm:flex-none">
             <PieChart className="h-4 w-4" /> Desglose
           </button>
+          {esAdmin && !viajeCerrado && (
+            <button type="button" onClick={autocompletar} disabled={autocompletando}
+              title="Registrar a cada persona lo que le falta por pagar (solo admin)"
+              className="btn btn-borde h-10 flex-1 sm:flex-none">
+              <WandSparkles className="h-4 w-4" /> {autocompletando ? 'Autocompletando…' : 'Autocompletar'}
+            </button>
+          )}
           {!soloLectura && (
             <button type="button" onClick={onOpenAgregar} className="btn btn-primario h-10 flex-1 sm:flex-none">
               <Plus className="h-4 w-4" /> Agregar habitación

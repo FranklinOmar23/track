@@ -18,6 +18,7 @@ import { tienePermiso, puedeVerViaje, MENSAJES } from './permisos.js';
 import { MENSAJE_VIAJE_CERRADO } from './viajeCerrado.js';
 import { fmtMonto } from './auditoria.js';
 import { TIPOS as TIPOS_COMPROBANTE } from '../routes/comprobantes.js';
+import { avisarReserva, avisarComprobante } from './correo/avisos.js';
 
 /** Error con código HTTP: las rutas lo responden tal cual. */
 export class ErrorReserva extends Error {
@@ -243,7 +244,7 @@ export const crearReservaPublica = async (body, { ip = null } = {}) => {
   const anio = new Date().getFullYear();
   await asegurarContador(anio);
 
-  return enTransaccion(async (conn) => {
+  const creada = await enTransaccion(async (conn) => {
     // 1) Bloquear el viaje: las reservas del mismo viaje pasan de una en una desde aquí hasta el commit
     const [vs] = await conn.query(`${SQL_VIAJE_WEB} WHERE ${d.viajeId ? 'id' : 'slug'} = ? FOR UPDATE`, [d.viajeId || d.viajeSlug]);
     const viaje = vs[0];
@@ -303,6 +304,8 @@ export const crearReservaPublica = async (body, { ip = null } = {}) => {
       tipoHabitacion: d.tipo,
     };
   });
+  avisarReserva(creada.id, { nueva: true }); // correo al cliente + aviso a info@ (sin esperar)
+  return creada;
 };
 
 /**
@@ -314,8 +317,9 @@ const buscarPorCodigo = async (codigo, credencial) => {
   const [rows] = await pool.query(`
     SELECT r.*, v.nombre AS viaje_nombre, v.fecha_inicio, v.fecha_fin,
            COALESCE(v.divisa, 'USD') AS viaje_divisa, COALESCE(v.edad_minima_pago, 0) AS edad_minima_pago,
-           TIMESTAMPDIFF(MINUTE, NOW(), r.hold_hasta) AS minutos
+           TIMESTAMPDIFF(MINUTE, NOW(), r.hold_hasta) AS minutos, s.destino AS viaje_destino
     FROM reservas_web r LEFT JOIN viajes v ON v.id = r.viaje_id
+    LEFT JOIN sitio_trip_content s ON s.id_sistema = CAST(v.id AS CHAR)
     WHERE r.codigo = ?`, [String(codigo || '').trim().toUpperCase().slice(0, 20)]);
   const r = rows[0];
   const correoValido = (esperado, recibido) => {
@@ -445,7 +449,10 @@ export const consultarReservaPublica = async (codigo, credencial) => {
   return {
     codigo: r.codigo,
     estado,
-    viaje: { nombre: r.viaje_nombre, fechaInicio: r.fecha_inicio, fechaFin: r.fecha_fin },
+    viaje: {
+      nombre: r.viaje_nombre, fechaInicio: r.fecha_inicio, fechaFin: r.fecha_fin,
+      destino: /^TODO\b/i.test(String(r.viaje_destino || '')) ? '' : (r.viaje_destino || ''),
+    },
     tipoHabitacion: r.tipo_habitacion,
     titular: r.titular_nombre,
     adultos: Number(r.adultos),
@@ -489,7 +496,7 @@ export const subirComprobantePublico = async (codigo, credencial, { nombre, mime
     await registrarLogEn(conn, 'web', 'crear', 'comprobante', ins.insertId,
       `${r.titular_nombre} subió un comprobante (${nombreLimpio}) a la reserva web ${r.codigo}`);
     return { id: ins.insertId, nombre: nombreLimpio, tamano: buffer.length };
-  });
+  }).then((res) => { avisarComprobante(r.id, nombreLimpio); return res; });
 };
 
 // ── Panel ──
@@ -519,7 +526,7 @@ const VERBOS = { contactado: 'marcó como contactada', rechazada: 'rechazó', ca
 /** PATCH /api/reservas-web/:id/estado — { estado: contactado | rechazada | cancelada, motivo? }. */
 export const cambiarEstadoReserva = async (reservaId, { estado, motivo } = {}, { usuario, auth }) => {
   if (!TRANSICIONES[estado]) throw new ErrorReserva(400, 'Estado inválido.');
-  return enTransaccion(async (conn) => {
+  const resultado = await enTransaccion(async (conn) => {
     const r = await bloquearReserva(conn, reservaId, auth);
     const actual = estadoEfectivo(r);
     if (!TRANSICIONES[estado].includes(actual)) {
@@ -540,6 +547,8 @@ export const cambiarEstadoReserva = async (reservaId, { estado, motivo } = {}, {
       });
     return { id: r.id, estado };
   });
+  if (estado === 'rechazada' || estado === 'cancelada') avisarReserva(resultado.id);
+  return resultado;
 };
 
 /**
@@ -728,7 +737,7 @@ export const convertirReserva = async (reservaId, body = {}, { usuario, auth }) 
       });
 
     return { reservaId: r.id, habitacionId, numero, personaIds, pagoId: pago?.id || null, clienteId, logId };
-  });
+  }).then((res) => { avisarReserva(res.reservaId); return res; });
 };
 
 // ── Tarea programada ──
@@ -743,6 +752,9 @@ export const expirarReservasVencidas = async () => {
      WHERE id IN (?) AND estado IN ('pendiente', 'contactado') AND hold_hasta < NOW()`, [vencidas.map((v) => v.id)]);
   if (r.affectedRows > 0) {
     await anotarCambio(pool, 'sistema', '/api/reservas-web/expiradas', 'PATCH');
+    // Solo las que de verdad cambiaron ahora (otro proceso pudo haberlas tomado)
+    const [ahora] = await pool.query("SELECT id FROM reservas_web WHERE id IN (?) AND estado = 'expirada' AND estado_por = 'sistema' AND estado_at >= NOW() - INTERVAL 1 MINUTE", [vencidas.map((v) => v.id)]);
+    ahora.forEach((v) => avisarReserva(v.id));
     const codigos = vencidas.map((v) => v.codigo);
     registrarLog('sistema', 'editar', 'reserva_web', null,
       `Vencieron ${r.affectedRows} pre-reserva(s) web sin confirmar: ${codigos.slice(0, 20).join(', ')}${codigos.length > 20 ? '…' : ''}`)

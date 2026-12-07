@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Star, Link2, Copy, MessageCircle, Loader2, Lock } from 'lucide-react';
-import { fetchResenasViaje, generarInvitacionesResena, marcarInvitacionResena } from '../../utils/api';
+import { Star, Link2, Copy, MessageCircle, Loader2, Lock, Mail, Users, Share2 } from 'lucide-react';
+import { fetchResenasViaje, generarInvitacionesResena, marcarInvitacionResena, enviarCorreosResena, enviarCorreoResena } from '../../utils/api';
 import { useAlCambiarResenas } from '../../utils/enVivo';
 import { avisarError, avisarExito } from '../../utils/avisos';
 import { enlaceWhatsapp } from '../clientes/util';
@@ -16,6 +16,11 @@ const MENSAJES = {
   recordada: (p, viaje) => `Hola ${primerNombre(p.nombre)}, te recordamos que puedes dejar tu reseña de ${viaje} aquí: ${p.invitacion.url} ¡Nos ayuda muchísimo!`,
   agradecida: (p, viaje) => `¡Gracias por tu reseña, ${primerNombre(p.nombre)}! Nos alegra mucho que hayas disfrutado ${viaje}. Te esperamos en el próximo viaje.`,
 };
+
+/** Mensaje para pegar en el grupo de WhatsApp del viaje. */
+const mensajeGrupo = (viaje, url) =>
+  `¡Hola a todos! 🌴 Gracias por viajar con Sadoj Tours a ${viaje}. ¿Nos cuentan cómo les fue? `
+  + `Dejen su opinión aquí, toma un minuto y pueden subir una foto del viaje: ${url}`;
 
 /** Estado de un pasajero: píldora + detalle + qué acción toca. */
 const estadoPasajero = (p) => {
@@ -84,10 +89,46 @@ const ResenasViaje = ({ viaje }) => {
     }
   };
 
-  const copiar = async (url) => {
+  const [enviandoCorreos, setEnviandoCorreos] = useState(false);
+  const [correoFila, setCorreoFila] = useState(null);
+
+  const correosATodos = async () => {
+    setEnviandoCorreos(true);
+    try {
+      const d = await enviarCorreosResena(viaje.id);
+      setDatos(d);
+      if (d.enviados) avisarExito(`${d.enviados} correo${d.enviados === 1 ? '' : 's'} enviado${d.enviados === 1 ? '' : 's'}`);
+      else avisarError(d.fallidos ? 'No se pudo enviar ningún correo' : 'No hay pasajeros con correo pendientes de invitar');
+    } catch (e) {
+      avisarError(e.message);
+    } finally {
+      setEnviandoCorreos(false);
+    }
+  };
+
+  // Si la ficha no tiene correo, se pide uno a mano (no se guarda en el cliente)
+  const correoA = async (p) => {
+    let correo = null;
+    if (!p.correo) {
+      correo = window.prompt(`Correo de ${p.nombre} para enviarle su enlace:`)?.trim();
+      if (!correo) return;
+    }
+    setCorreoFila(p.invitacion.id);
+    try {
+      const d = await enviarCorreoResena(viaje.id, p.invitacion.id, correo);
+      setDatos(d);
+      avisarExito(`Enlace enviado a ${correo || p.correo}`);
+    } catch (e) {
+      avisarError(e.message);
+    } finally {
+      setCorreoFila(null);
+    }
+  };
+
+  const copiar = async (url, aviso = 'Enlace copiado') => {
     try {
       await navigator.clipboard.writeText(url);
-      avisarExito('Enlace copiado');
+      avisarExito(aviso);
     } catch {
       avisarError('No se pudo copiar el enlace');
     }
@@ -105,19 +146,46 @@ const ResenasViaje = ({ viaje }) => {
   if (!datos) return <div className="tarjeta p-4"><EsqueletoFilas filas={5} columnas={4} avatar /></div>;
   if (datos.error) return null;
 
-  const { resumen, pasajeros } = datos;
+  const { resumen, pasajeros, grupo } = datos;
   return (
     <div className="space-y-4 aparecer">
+      {grupo && (
+        <div className="tarjeta px-5 py-4 flex flex-wrap items-center gap-4">
+          <span className="h-10 w-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0"><Users className="h-5 w-5" /></span>
+          <div className="flex-1 min-w-[240px]">
+            <p className="font-semibold text-slate-900">Enlace para el grupo de WhatsApp</p>
+            <p className="text-xs text-slate-500">Un solo enlace para todo el viaje: cada quien escribe su nombre y deja su opinión. Llegan pendientes de aprobar.
+              {grupo.resenas > 0 && <b className="text-slate-700"> {grupo.resenas} opinión{grupo.resenas === 1 ? '' : 'es'} por este enlace.</b>}</p>
+            <code className="mt-2 inline-block text-xs rounded-md bg-slate-100 px-2.5 py-1.5 text-slate-700 max-w-full truncate">{sinProtocolo(grupo.url)}</code>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => copiar(grupo.url)} className="btn btn-borde h-10">
+              <Copy className="h-4 w-4" /> Copiar enlace
+            </button>
+            <button type="button" onClick={() => copiar(mensajeGrupo(viaje.nombre, grupo.url), 'Mensaje copiado: pégalo en el grupo')} className="btn btn-borde h-10">
+              <MessageCircle className="h-4 w-4" /> Copiar mensaje
+            </button>
+            <a href={`https://wa.me/?text=${encodeURIComponent(mensajeGrupo(viaje.nombre, grupo.url))}`} target="_blank" rel="noopener noreferrer"
+              className="btn btn-primario h-10"><Share2 className="h-4 w-4" /> Compartir en WhatsApp</a>
+          </div>
+        </div>
+      )}
+
       <div className="tarjeta px-5 py-4 flex flex-wrap items-center gap-4">
         <span className="h-10 w-10 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0"><Star className="h-5 w-5 fill-amber-600" /></span>
         <div className="flex-1 min-w-[220px]">
           <p className="font-semibold text-slate-900">Pedir reseñas a los pasajeros</p>
-          <p className="text-xs text-slate-500">Cada pasajero recibe un enlace personal de un solo uso. Su reseña sale como “Viajero verificado”.</p>
+          <p className="text-xs text-slate-500">Cada pasajero recibe un enlace personal de un solo uso (por WhatsApp o correo). Su reseña sale como “Viajero verificado”. Los enlaces se crean solos al cerrar el viaje.</p>
         </div>
         <button type="button" onClick={generar} disabled={generando}
           className="h-10 px-4 rounded-lg inline-flex items-center gap-2 text-sm font-semibold text-white disabled:opacity-60 hover:brightness-110"
           style={{ background: 'linear-gradient(180deg, #13887d, #0f766e)' }}>
           {generando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />} Generar enlaces faltantes
+        </button>
+        <button type="button" onClick={correosATodos} disabled={enviandoCorreos || !resumen.porCorreo}
+          title={resumen.porCorreo ? 'Manda el enlace por correo a quienes no se ha invitado todavía' : 'Ningún pasajero tiene correo en su ficha de cliente'}
+          className="btn btn-borde h-10 disabled:opacity-50">
+          {enviandoCorreos ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />} Enviar por correo ({resumen.porCorreo})
         </button>
       </div>
 
@@ -160,7 +228,7 @@ const ResenasViaje = ({ viaje }) => {
                           </span>
                           <div className="min-w-0">
                             <p className="font-semibold text-slate-900 truncate">{p.nombre}</p>
-                            <p className="text-xs text-slate-500 tabular-nums">{p.telefono || 'Sin teléfono'}</p>
+                            <p className="text-xs text-slate-500 tabular-nums truncate">{[p.telefono || 'Sin teléfono', p.correo].filter(Boolean).join(' · ')}</p>
                           </div>
                         </div>
                       </td>
@@ -185,6 +253,14 @@ const ResenasViaje = ({ viaje }) => {
                         </p>
                       </td>
                       <td className="px-5 py-3 text-right whitespace-nowrap">
+                        {p.invitacion && !p.resena && !p.invitacion.vencida && (
+                          <button type="button" onClick={() => correoA(p)} disabled={correoFila === p.invitacion.id}
+                            title={p.correo ? `Enviar el enlace a ${p.correo}` : 'Escribir un correo y enviarle el enlace'}
+                            aria-label={`Enviar por correo a ${p.nombre}`}
+                            className="h-9 w-9 mr-1 rounded-lg inline-flex items-center justify-center text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 align-middle">
+                            {correoFila === p.invitacion.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
+                          </button>
+                        )}
                         {e.accion && (
                           <button type="button" onClick={() => enviar(p, e.accion)} disabled={sinTelefono}
                             title={sinTelefono ? 'Sin teléfono: copia el enlace y envíalo por otro medio' : undefined}

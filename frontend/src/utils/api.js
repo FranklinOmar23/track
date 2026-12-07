@@ -56,6 +56,10 @@ export const fetchLogs = (filtros = {}) => {
 export const deshacerAccion = (logId) =>
   request(`/api/logs/${logId}/deshacer`, { method: 'POST' });
 
+/** Solo admin: registra a cada persona lo que le falta por pagar → { pagos, total } */
+export const autocompletarPagos = (viajeId) =>
+  request(`/api/viajes/${viajeId}/autocompletar-pagos`, { method: 'POST' });
+
 export const fetchHabitaciones = (viajeId) => {
   const query = viajeId ? `?viajeId=${viajeId}` : '';
   return request(`/api/habitaciones${query}`);
@@ -381,6 +385,12 @@ export const marcarInvitacionResena = (id, accion) =>
 export const fetchResenasViaje = (viajeId) => request(`/api/viajes/${viajeId}/resenas`);
 export const generarInvitacionesResena = (viajeId) =>
   request(`/api/viajes/${viajeId}/resenas/invitaciones`, { method: 'POST' });
+/** Manda el enlace de reseña por correo a quienes tengan correo en su ficha → { enviados, fallidos, ...estado } */
+export const enviarCorreosResena = (viajeId, reenviar = false) =>
+  request(`/api/viajes/${viajeId}/resenas/correos`, { method: 'POST', body: JSON.stringify({ reenviar }) });
+/** Manda el enlace de una persona; `correo` opcional si su ficha no tiene */
+export const enviarCorreoResena = (viajeId, invitacionId, correo) =>
+  request(`/api/viajes/${viajeId}/resenas/invitaciones/${invitacionId}/correo`, { method: 'POST', body: JSON.stringify({ correo }) });
 
 // ─── SOLICITUDES DE LA PÁGINA (cotizaciones de vuelo y contacto) ─────────────
 /** Listado paginado con filtros por cualquier propiedad + fechaDesde/fechaHasta → { data: { data, isThereNextPage, page, limit } } */
@@ -413,3 +423,12 @@ export const sitioRecurso = (recurso) => ({
   actualizar: (id, datos) => request(`/api/sitio/${recurso}/${id}`, { method: 'PUT', body: JSON.stringify(datos) }),
   eliminar: (id) => request(`/api/sitio/${recurso}/${id}`, { method: 'DELETE' }),
 });
+
+// ─── PRÓXIMOS VIAJES (sin fecha) ───────────────────────────────────────────
+export const fetchInteresados = (proximoId) => request(`/api/sitio/proximos/${proximoId}/interesados`);
+export const eliminarInteresado = (proximoId, id) =>
+  request(`/api/sitio/proximos/${proximoId}/interesados/${id}`, { method: 'DELETE' });
+/** Correo "ya tiene fecha" a los interesados que faltan (o a todos) → { enviados, fallidos } */
+export const avisarInteresados = (proximoId, todos = false) =>
+  request(`/api/sitio/proximos/${proximoId}/avisar`, { method: 'POST', body: JSON.stringify({ todos }) });
+

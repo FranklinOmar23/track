@@ -20,3 +20,6 @@ for (const v of ['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD']) {
 }
 process.env.NODE_ENV = 'test';
 delete process.env.TURNSTILE_SECRET;
+// Las pruebas nunca mandan correos de verdad (utils/correo/enviar.js no envía sin SMTP)
+delete process.env.SMTP_HOST;
+delete process.env.SMTP_PASS;

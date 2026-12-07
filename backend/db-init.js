@@ -322,6 +322,20 @@ export const initDb = async () => {
     console.error('No se pudo preparar el contenido del sitio web:', error.message);
   }
 
+  // Destinos: lugares para descubrir en la página, aunque no haya salida programada (ver migrations/017)
+  try {
+    await aplicarMigracion('017_destinos.sql');
+  } catch (error) {
+    console.error('No se pudieron preparar los destinos:', error.message);
+  }
+
+  // Próximos viajes sin fecha + interesados que piden aviso por correo (ver migrations/018)
+  try {
+    await aplicarMigracion('018_proximos.sql');
+  } catch (error) {
+    console.error('No se pudieron preparar los próximos viajes:', error.message);
+  }
+
   for (const usuario of leerUsuariosIniciales()) {
     const passwordHash = await bcrypt.hash(usuario.password, 10);
     await pool.query(

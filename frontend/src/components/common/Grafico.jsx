@@ -11,8 +11,8 @@ const TEMAS = {
     chip: '#f1f5f9', chipOn: '#e6f4f1', tip: '#ffffff', line: '#cbd5e1', font: FUENTE, radius: 12,
   },
   oscuro: {
-    bg: '#111a2b', fg: '#e8edf5', muted: '#8d9ab0', grid: '#1e293b', axis: '#253045',
-    chip: '#1b2638', chipOn: '#0f2a29', tip: '#162033', line: '#3d4a60', font: FUENTE, radius: 12,
+    bg: '#232a21', fg: '#eeebe2', muted: '#9fa394', grid: '#2f382c', axis: '#3a4436',
+    chip: '#2c3429', chipOn: '#26342a', tip: '#272f25', line: '#525e4d', font: FUENTE, radius: 12,
   },
 };
 

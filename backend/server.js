@@ -260,6 +260,29 @@ process.on('uncaughtException', (error) => {
   console.error('Uncaught Exception:', error);
 });
 
+// Escucha en el puerto. Si está ocupado (al reiniciar, el proceso anterior a veces tarda en soltarlo)
+// reintenta unos segundos; si sigue ocupado, termina con un mensaje claro en vez de quedar vivo sin servir.
+let servidor = null;
+const escuchar = (mensaje, intento = 1) => {
+  servidor = app.listen(port, () => console.log(mensaje));
+  servidor.on('error', (error) => {
+    if (error.code !== 'EADDRINUSE') throw error;
+    if (intento >= 10) {
+      console.error(`El puerto ${port} sigue ocupado por otro proceso. Ciérralo y vuelve a arrancar.`);
+      process.exit(1);
+    }
+    setTimeout(() => escuchar(mensaje, intento + 1), 700);
+  });
+};
+
+// nodemon (SIGUSR2 / SIGTERM) o Ctrl+C: cerrar de verdad para liberar el puerto
+for (const senal of ['SIGINT', 'SIGTERM', 'SIGUSR2']) {
+  process.once(senal, () => {
+    if (servidor) servidor.close();
+    process.exit(0);
+  });
+}
+
 initDb()
   .then(() => {
     registrarLog('sistema', 'info', 'server', null, 'Backend iniciado correctamente').catch(() => {});
@@ -267,9 +290,7 @@ initDb()
     programarLimpiezaCambios();
     programarExpiracionReservas();
     console.log('Base de datos lista');
-    app.listen(port, () => {
-      console.log(`Backend listo en http://localhost:${port}`);
-    });
+    escuchar(`Backend listo en http://localhost:${port}`);
   })
   .catch((error) => {
     registrarError(error, {
@@ -278,7 +299,5 @@ initDb()
     }).catch(() => {});
     console.error('Error inicializando la base de datos:', error);
     console.warn('El servidor continuará y la vista de bienvenida seguirá disponible.');
-    app.listen(port, () => {
-      console.log(`Backend READY en http://localhost:${port}`);
-    });
+    escuchar(`Backend READY en http://localhost:${port}`);
   });
