@@ -18,6 +18,10 @@ import {
   regenerarEnlaceGrupo,
 } from '../utils/resenas.js';
 import { enviarInvitacionesResena } from '../utils/correo/avisos.js';
+import { correoConfigurado } from '../utils/correo/enviar.js';
+
+const SIN_SMTP = 'El servidor no tiene configurado el correo (faltan las variables SMTP). Comparte el enlace por WhatsApp mientras tanto.';
+const exigirCorreo = (req, res, next) => (correoConfigurado() ? next() : res.status(503).json({ error: SIN_SMTP }));
 
 const CORREO_VALIDO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -73,14 +77,14 @@ resenasViajeRouter.post('/:id/resenas/grupo', conPermiso, manejar(async (req, re
   res.json(await estadoResenasViaje(viajeId, req.auth));
 }));
 
-resenasViajeRouter.post('/:id/resenas/correos', conPermiso, manejar(async (req, res) => {
+resenasViajeRouter.post('/:id/resenas/correos', conPermiso, exigirCorreo, manejar(async (req, res) => {
   const viajeId = Number(req.params.id);
   await estadoResenasViaje(viajeId, req.auth); // valida que exista y que el usuario lo vea
   const r = await enviarInvitacionesResena(viajeId, { reenviar: !!req.body?.reenviar });
   res.json({ ...r, ...(await estadoResenasViaje(viajeId, req.auth)) });
 }));
 
-resenasViajeRouter.post('/:id/resenas/invitaciones/:invId/correo', conPermiso, manejar(async (req, res) => {
+resenasViajeRouter.post('/:id/resenas/invitaciones/:invId/correo', conPermiso, exigirCorreo, manejar(async (req, res) => {
   const viajeId = Number(req.params.id);
   const correo = String(req.body?.correo || '').trim().toLowerCase().slice(0, 150) || null;
   if (correo && !CORREO_VALIDO.test(correo)) return res.status(400).json({ error: 'Ese correo no es válido.' });

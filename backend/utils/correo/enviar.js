@@ -23,6 +23,9 @@ const obtenerTransporte = () => {
   return transporte;
 };
 
+/** ¿Hay SMTP configurado? Sin él ningún correo sale (en producción se configura en las variables del servidor). */
+export const correoConfigurado = () => !!obtenerTransporte();
+
 export const remitente = () => process.env.CORREO_REMITENTE || `SADOJ Tours & Travels <${process.env.SMTP_USER}>`;
 export const correoAvisos = () => process.env.CORREO_AVISOS || process.env.SMTP_USER || '';
 export const sitioUrl = () => (process.env.SITIO_URL || 'https://sadojtours.com').replace(/\/+$/, '');
