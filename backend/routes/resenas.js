@@ -18,7 +18,7 @@ import {
   regenerarEnlaceGrupo,
 } from '../utils/resenas.js';
 import { enviarInvitacionesResena } from '../utils/correo/avisos.js';
-import { correoConfigurado } from '../utils/correo/enviar.js';
+import { correoConfigurado, ultimoErrorCorreo } from '../utils/correo/enviar.js';
 
 const SIN_SMTP = 'El servidor no tiene configurado el correo (faltan las variables SMTP). Comparte el enlace por WhatsApp mientras tanto.';
 const exigirCorreo = (req, res, next) => (correoConfigurado() ? next() : res.status(503).json({ error: SIN_SMTP }));
@@ -90,6 +90,12 @@ resenasViajeRouter.post('/:id/resenas/invitaciones/:invId/correo', conPermiso, e
   if (correo && !CORREO_VALIDO.test(correo)) return res.status(400).json({ error: 'Ese correo no es válido.' });
   await estadoResenasViaje(viajeId, req.auth);
   const r = await enviarInvitacionesResena(viajeId, { invitacionId: Number(req.params.invId), correo });
-  if (!r.enviados) return res.status(r.fallidos ? 502 : 400).json({ error: r.fallidos ? 'No se pudo enviar el correo. Intenta de nuevo.' : 'Esta persona no tiene correo o su enlace ya se usó o venció.' });
+  if (!r.enviados) {
+    return res.status(r.fallidos ? 502 : 400).json({
+      error: r.fallidos
+        ? `No se pudo enviar el correo. El servidor de correo respondió: ${ultimoErrorCorreo() || 'sin detalle'}`
+        : 'Esta persona no tiene correo o su enlace ya se usó o venció.',
+    });
+  }
   res.json({ ...r, ...(await estadoResenasViaje(viajeId, req.auth)) });
 }));

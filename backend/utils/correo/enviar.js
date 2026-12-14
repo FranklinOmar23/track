@@ -9,6 +9,9 @@ import { registrarError } from '../log.js';
 const LOGO = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../assets/correo/logo.png');
 
 let transporte = null;
+let ultimoError = null;
+/** Motivo del último envío fallido (lo que respondió el servidor SMTP), para mostrarlo en el panel. */
+export const ultimoErrorCorreo = () => ultimoError;
 // Se lee el .env al primer envío (server.js carga dotenv después de los imports)
 const obtenerTransporte = () => {
   if (transporte) return transporte;
@@ -46,6 +49,7 @@ export const enviarCorreo = async ({ para, asunto, html, texto, responderA }) =>
     });
     return true;
   } catch (error) {
+    ultimoError = [error.code, error.responseCode, error.response || error.message].filter(Boolean).join(' · ').slice(0, 300);
     registrarError(error, { descripcion: `No se pudo enviar el correo "${asunto}" a ${para}` }).catch(() => {});
     return false;
   }
