@@ -29,7 +29,22 @@ const obtenerTransporte = () => {
 /** ¿Hay SMTP configurado? Sin él ningún correo sale (en producción se configura en las variables del servidor). */
 export const correoConfigurado = () => !!obtenerTransporte();
 
-export const remitente = () => process.env.CORREO_REMITENTE || `SADOJ Tours & Travels <${process.env.SMTP_USER}>`;
+const NOMBRE_REMITENTE = 'SADOJ Tours & Travels';
+const RE_CORREO = /[^\s<>"']+@[^\s<>"']+\.[^\s<>"']+/;
+
+/**
+ * Remitente del correo. Hostinger solo deja enviar desde el buzón con el que se inicia sesión (SMTP_USER), así que la
+ * dirección es siempre esa. De CORREO_REMITENTE se toma el nombre a mostrar; si trae otra dirección (ej. info@), esa
+ * queda como "responder a". Acepta el valor con o sin comillas y con o sin < >.
+ */
+export const remitente = () => {
+  const usuario = String(process.env.SMTP_USER || '').trim();
+  const crudo = String(process.env.CORREO_REMITENTE || '').trim().replace(/^["']|["']$/g, '');
+  const direccion = (crudo.match(RE_CORREO) || [''])[0];
+  const nombre = crudo.replace(RE_CORREO, '').replace(/[<>"']/g, '').replace(/\s+/g, ' ').trim() || NOMBRE_REMITENTE;
+  const responderA = direccion && direccion.toLowerCase() !== usuario.toLowerCase() ? direccion : null;
+  return { from: { name: nombre, address: usuario }, responderA };
+};
 export const correoAvisos = () => process.env.CORREO_AVISOS || process.env.SMTP_USER || '';
 export const sitioUrl = () => (process.env.SITIO_URL || 'https://sadojtours.com').replace(/\/+$/, '');
 
@@ -43,8 +58,8 @@ export const enviarCorreo = async ({ para, asunto, html, texto, responderA }) =>
   if (!t) return false; // sin SMTP configurado (p. ej. pruebas): no se envía nada
   try {
     await t.sendMail({
-      from: remitente(), to: para, subject: asunto, html, text: texto,
-      replyTo: responderA || undefined,
+      from: remitente().from, to: para, subject: asunto, html, text: texto,
+      replyTo: responderA || remitente().responderA || undefined,
       attachments: [{ filename: 'sadoj.png', path: LOGO, cid: 'logo@sadoj' }],
     });
     return true;
