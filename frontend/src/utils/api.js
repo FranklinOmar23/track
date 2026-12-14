@@ -386,6 +386,9 @@ export const fetchResenasViaje = (viajeId) => request(`/api/viajes/${viajeId}/re
 export const generarInvitacionesResena = (viajeId) =>
   request(`/api/viajes/${viajeId}/resenas/invitaciones`, { method: 'POST' });
 /** Manda el enlace de reseña por correo a quienes tengan correo en su ficha → { enviados, fallidos, ...estado } */
+export const regenerarEnlaceGrupoResena = (viajeId) =>
+  request(`/api/viajes/${viajeId}/resenas/grupo`, { method: 'POST' });
+
 export const enviarCorreosResena = (viajeId, reenviar = false) =>
   request(`/api/viajes/${viajeId}/resenas/correos`, { method: 'POST', body: JSON.stringify({ reenviar }) });
 /** Manda el enlace de una persona; `correo` opcional si su ficha no tiene */

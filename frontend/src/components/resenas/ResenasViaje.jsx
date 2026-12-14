@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Star, Link2, Copy, MessageCircle, Loader2, Lock, Mail, Users, Share2 } from 'lucide-react';
-import { fetchResenasViaje, generarInvitacionesResena, marcarInvitacionResena, enviarCorreosResena, enviarCorreoResena } from '../../utils/api';
+import { Star, Link2, Copy, MessageCircle, Loader2, Lock, Mail, Users, Share2, RefreshCw } from 'lucide-react';
+import {
+  fetchResenasViaje, generarInvitacionesResena, marcarInvitacionResena, enviarCorreosResena, enviarCorreoResena, regenerarEnlaceGrupoResena,
+} from '../../utils/api';
+import { confirmar } from '../../utils/confirmar';
 import { useAlCambiarResenas } from '../../utils/enVivo';
 import { avisarError, avisarExito } from '../../utils/avisos';
 import { enlaceWhatsapp } from '../clientes/util';
@@ -61,6 +64,26 @@ const ResenasViaje = ({ viaje }) => {
   }, [viaje.id, version]);
 
   useAlCambiarResenas(() => setVersion((v) => v + 1));
+
+  const [cambiandoGrupo, setCambiandoGrupo] = useState(false);
+  const cambiarEnlaceGrupo = async () => {
+    const ok = await confirmar({
+      titulo: '¿Cambiar el enlace del grupo?',
+      mensaje: 'El enlace actual deja de servir: úsalo si se compartió fuera del grupo. Las opiniones que ya llegaron se conservan. Tendrás que pegar el enlace nuevo en el grupo.',
+      textoConfirmar: 'Cambiar enlace',
+      tono: 'peligro',
+    });
+    if (!ok) return;
+    setCambiandoGrupo(true);
+    try {
+      setDatos(await regenerarEnlaceGrupoResena(viaje.id));
+      avisarExito('Enlace del grupo cambiado');
+    } catch (e) {
+      avisarError(e.message);
+    } finally {
+      setCambiandoGrupo(false);
+    }
+  };
 
   const generar = async () => {
     setGenerando(true);
@@ -167,6 +190,10 @@ const ResenasViaje = ({ viaje }) => {
             </button>
             <a href={`https://wa.me/?text=${encodeURIComponent(mensajeGrupo(viaje.nombre, grupo.url))}`} target="_blank" rel="noopener noreferrer"
               className="btn btn-primario h-10"><Share2 className="h-4 w-4" /> Compartir en WhatsApp</a>
+            <button type="button" onClick={cambiarEnlaceGrupo} disabled={cambiandoGrupo} className="btn btn-borde h-10"
+              title="Crea un enlace nuevo y el actual deja de servir">
+              {cambiandoGrupo ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Cambiar enlace
+            </button>
           </div>
         </div>
       )}

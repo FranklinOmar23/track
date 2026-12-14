@@ -43,7 +43,18 @@ export const nombrePublico = (nombre) => {
   };
 };
 
-const urlFoto = (base, archivoId) => (archivoId ? `${base}/api/public/archivos/${archivoId}` : null);
+/** Mínimo de letras de una reseña (igual que en la página). */
+export const MIN_TEXTO = 15;
+
+/**
+ * Firma de la foto de una reseña sin aprobar: el panel la recibe en la URL (?k=) para poder verla al moderar.
+ * Sin la firma, /api/public/archivos/:id no sirve fotos de reseñas pendientes ni rechazadas.
+ */
+export const firmaFoto = (archivoId) =>
+  crypto.createHmac('sha256', process.env.JWT_SECRET || 'sin-secreto').update(`foto-resena:${archivoId}`).digest('base64url').slice(0, 22);
+
+const urlFoto = (base, archivoId, { firmada = false } = {}) =>
+  (archivoId ? `${base}/api/public/archivos/${archivoId}${firmada ? `?k=${firmaFoto(archivoId)}` : ''}` : null);
 
 // ── Pasajeros adultos e invitaciones ──
 
@@ -120,11 +131,28 @@ const MAX_RESENAS_GRUPO_POR_IP = 3; // por viaje y por hora: una familia desde e
 export const enlaceGrupo = async (conn, viajeId) => {
   const [rows] = await conn.query('SELECT valor FROM configuracion WHERE clave = ?', [claveGrupo(viajeId)]);
   if (rows[0]?.valor) return rows[0].valor;
-  const token = Array.from({ length: LARGO_TOKEN_GRUPO }, () => ALFABETO[crypto.randomInt(ALFABETO.length)]).join('');
+  const token = nuevoTokenGrupo();
   await conn.query('INSERT IGNORE INTO configuracion (clave, valor) VALUES (?, ?)', [claveGrupo(viajeId), token]);
   const [otra] = await conn.query('SELECT valor FROM configuracion WHERE clave = ?', [claveGrupo(viajeId)]);
   return otra[0].valor; // si dos lo crearon a la vez, gana el primero
 };
+
+const nuevoTokenGrupo = () => Array.from({ length: LARGO_TOKEN_GRUPO }, () => ALFABETO[crypto.randomInt(ALFABETO.length)]).join('');
+
+/**
+ * Cambia el enlace de grupo del viaje (por ejemplo, si se compartió fuera del grupo): el anterior deja de servir.
+ * Las reseñas que ya llegaron por el enlace viejo se conservan.
+ */
+export const regenerarEnlaceGrupo = async (viajeId, { usuario, auth }) => enTransaccion(async (conn) => {
+  const viaje = await viajeAccesible(conn, viajeId, auth);
+  if (viaje.estado !== 'cerrado') throw new ErrorResena(409, 'Las reseñas se piden cuando el viaje ya está cerrado.');
+  await conn.query(
+    'INSERT INTO configuracion (clave, valor) VALUES (?, ?) ON DUPLICATE KEY UPDATE valor = VALUES(valor)',
+    [claveGrupo(viajeId), nuevoTokenGrupo()]);
+  await registrarLogEn(conn, usuario, 'editar', 'resena_invitacion', viajeId,
+    `${usuario} cambió el enlace de reseñas del grupo de ${viaje.nombre} (el anterior ya no sirve)`);
+  return { ok: true };
+});
 
 const buscarGrupo = async (conn, token) => {
   const t = String(token || '');
@@ -149,7 +177,10 @@ export const estadoResenasViaje = async (viajeId, auth) => {
   // Pasajeros actuales + invitaciones de personas que ya no están (se borraron después de invitarlas)
   const filas = adultos.map((a) => ({ ...a, inv: porPersona.get(a.persona_id) || null }));
   const grupo = viaje.estado === 'cerrado' ? urlInvitacion(await enlaceGrupo(pool, viajeId)) : null;
-  const [[deGrupo]] = await pool.query("SELECT COUNT(*) AS n FROM resenas WHERE viaje_id = ? AND origen = 'grupo'", [viajeId]);
+  // Opiniones del enlace de grupo (sin las rechazadas, igual que las personales)
+  const [[deGrupo]] = await pool.query(
+    "SELECT COUNT(*) AS n, COALESCE(SUM(calificacion), 0) AS suma FROM resenas WHERE viaje_id = ? AND origen = 'grupo' AND estado <> 'rechazada'",
+    [viajeId]);
   const actuales = new Set(adultos.map((a) => a.persona_id));
   for (const i of invitaciones) {
     if (!actuales.has(i.persona_id)) filas.push({ persona_id: i.persona_id, nombre: i.nombre, habitacion: i.habitacion, telefono: i.telefono, inv: i });
@@ -177,9 +208,11 @@ export const estadoResenasViaje = async (viajeId, auth) => {
     };
   });
 
+  // Respondieron y promedio cuentan lo mismo: personales + grupo, sin las rechazadas
   const respuestas = pasajeros.filter((p) => p.resena && p.resena.estado !== 'rechazada');
-  const promedio = respuestas.length
-    ? Math.round((respuestas.reduce((s, p) => s + p.resena.calificacion, 0) / respuestas.length) * 10) / 10 : null;
+  const cuantas = respuestas.length + Number(deGrupo.n);
+  const suma = respuestas.reduce((s, p) => s + p.resena.calificacion, 0) + Number(deGrupo.suma);
+  const promedio = cuantas ? Math.round((suma / cuantas) * 10) / 10 : null;
   return {
     viaje: { id: viaje.id, nombre: viaje.nombre, cerrado: viaje.estado === 'cerrado' },
     diasVigencia: DIAS_VIGENCIA,
@@ -187,7 +220,7 @@ export const estadoResenasViaje = async (viajeId, auth) => {
     resumen: {
       pasajeros: adultos.length,
       invitados: pasajeros.filter((p) => p.invitacion?.enviadaAt || p.invitacion?.usadaAt).length,
-      respondieron: pasajeros.filter((p) => p.resena).length + Number(deGrupo.n),
+      respondieron: cuantas,
       porCorreo: pasajeros.filter((p) => p.correo && p.invitacion && !p.invitacion.usadaAt && !p.invitacion.vencida).length,
       promedio,
     },
@@ -257,7 +290,8 @@ export const consultarInvitacion = async (token) => {
       tipo: 'grupo', nombre: null,
       viaje: { nombre: g.viaje_nombre, fechaInicio: g.fecha_inicio, fechaFin: g.fecha_fin, destino },
       fotos,
-      estado: 'disponible',
+      // Si el viaje se reabrió, el enlace del grupo deja de recibir opiniones hasta que se cierre de nuevo
+      estado: g.estado === 'cerrado' ? 'disponible' : 'vencida',
     };
   }
   const i = await buscarInvitacion(pool, token);
@@ -275,7 +309,7 @@ export const enviarResena = async (token, body = {}, { ip = null } = {}) => {
   const calificacion = Number(body.calificacion);
   if (!Number.isInteger(calificacion) || calificacion < 1 || calificacion > 5) throw new ErrorResena(400, 'Elige de 1 a 5 estrellas.');
   const texto = String(body.texto ?? '').trim().replace(/\s+\n/g, '\n').slice(0, 2000);
-  if (texto.length < 10) throw new ErrorResena(400, 'Cuéntanos un poco más (al menos 10 letras).');
+  if (texto.length < MIN_TEXTO) throw new ErrorResena(400, `Cuéntanos un poco más (al menos ${MIN_TEXTO} letras).`);
 
   let foto = null;
   if (body.foto && body.foto.datos) {
@@ -291,6 +325,7 @@ export const enviarResena = async (token, body = {}, { ip = null } = {}) => {
     const g = await buscarGrupo(conn, token);
     if (g) {
       const nombre = String(body.nombre ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (g.estado !== 'cerrado') throw new ErrorResena(410, 'Este enlace ya no recibe opiniones.');
       if (nombre.length < 3) throw new ErrorResena(400, 'Escribe tu nombre.');
       await conn.query('SELECT id FROM viajes WHERE id = ? FOR UPDATE', [g.viaje_id]);
       if (ip) {
@@ -353,11 +388,12 @@ const SELECT_RESENA = `
 
 export const aResena = (r, base, { panel = false } = {}) => ({
   id: r.id,
-  nombre: r.nombre,
+  // Las migradas del sitio viejo pueden traer el nombre completo: en la página se recorta igual que las nuevas
+  nombre: !panel && r.origen === 'migrada' ? nombrePublico(r.nombre).corto : r.nombre,
   iniciales: r.iniciales || nombrePublico(r.nombre).iniciales,
   calificacion: Number(r.calificacion),
   texto: r.texto,
-  foto: urlFoto(base, r.foto_archivo_id),
+  foto: urlFoto(base, r.foto_archivo_id, { firmada: panel && r.estado !== 'aprobada' }),
   verificada: !!r.verificada,
   destacada: !!r.destacada,
   viaje: r.viaje_id || r.viaje_nombre
@@ -484,7 +520,10 @@ export const moderarResena = async (resenaId, cambios = {}, { usuario, auth }) =
   const [rows] = await conn.query('SELECT * FROM resenas WHERE id = ? FOR UPDATE', [resenaId]);
   const r = rows[0];
   if (!r) throw new ErrorResena(404, 'Reseña no encontrada.');
-  if (r.viaje_id && !puedeVerViaje(auth, r.viaje_id)) throw new ErrorResena(403, MENSAJES.viaje);
+  // Igual que en el listado: las reseñas sin viaje solo las toca quien ve todos los viajes
+  if (r.viaje_id ? !puedeVerViaje(auth, r.viaje_id) : !(auth?.esAdmin || auth?.todosViajes)) {
+    throw new ErrorResena(403, MENSAJES.viaje);
+  }
 
   const nuevoEstado = cambios.estado === undefined ? r.estado : String(cambios.estado);
   if (!ESTADOS_RESENA.includes(nuevoEstado)) throw new ErrorResena(400, 'Estado inválido.');

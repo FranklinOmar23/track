@@ -10,10 +10,12 @@
 //   POST  /api/viajes/:id/resenas/invitaciones → genera los enlaces que faltan (solo viajes cerrados)
 //   POST  /api/viajes/:id/resenas/correos      → { reenviar? } manda el enlace por correo a quien tenga correo en su ficha
 //   POST  /api/viajes/:id/resenas/invitaciones/:invId/correo → { correo? } manda el enlace de una persona
+//   POST  /api/viajes/:id/resenas/grupo        → cambia el enlace del grupo de WhatsApp (el anterior deja de servir)
 import { asyncRouter } from '../utils/asyncRouter.js';
 import { tienePermiso, MENSAJES } from '../utils/permisos.js';
 import {
   ErrorResena, listarResenas, contadoresResenas, moderarResena, marcarInvitacion, estadoResenasViaje, generarInvitaciones,
+  regenerarEnlaceGrupo,
 } from '../utils/resenas.js';
 import { enviarInvitacionesResena } from '../utils/correo/avisos.js';
 
@@ -63,6 +65,12 @@ resenasViajeRouter.get('/:id/resenas', conPermiso, manejar(async (req, res) => {
 resenasViajeRouter.post('/:id/resenas/invitaciones', conPermiso, manejar(async (req, res) => {
   const resultado = await generarInvitaciones(Number(req.params.id), { usuario: req.usuario, auth: req.auth });
   res.status(201).json({ ...resultado, ...(await estadoResenasViaje(Number(req.params.id), req.auth)) });
+}));
+
+resenasViajeRouter.post('/:id/resenas/grupo', conPermiso, manejar(async (req, res) => {
+  const viajeId = Number(req.params.id);
+  await regenerarEnlaceGrupo(viajeId, { usuario: req.usuario, auth: req.auth });
+  res.json(await estadoResenasViaje(viajeId, req.auth));
 }));
 
 resenasViajeRouter.post('/:id/resenas/correos', conPermiso, manejar(async (req, res) => {

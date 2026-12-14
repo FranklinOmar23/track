@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Star, Check, BadgeCheck } from 'lucide-react';
+import { Star, Check, BadgeCheck, Users } from 'lucide-react';
 import { fetchResenas, fetchContadoresResenas, moderarResena, deshacerAccion } from '../../utils/api';
 import { useHabitacionesContext } from '../../Context/HabitacionesContext';
 import { useAlCambiarResenas } from '../../utils/enVivo';
@@ -77,6 +77,12 @@ const TarjetaResena = ({ r, alModerar }) => {
               {r.verificada && (
                 <span className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-800 bg-teal-50 rounded-full px-2 py-0.5 shrink-0">
                   <BadgeCheck className="h-3 w-3" /> Viajero verificado
+                </span>
+              )}
+              {r.origen === 'grupo' && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-800 bg-emerald-50 rounded-full px-2 py-0.5 shrink-0"
+                  title="Llegó por el enlace del grupo de WhatsApp: el nombre lo escribió la persona">
+                  <Users className="h-3 w-3" /> Grupo
                 </span>
               )}
             </p>
